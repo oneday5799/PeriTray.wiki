@@ -14,6 +14,7 @@
 - **工程**
   - [08-工程化与工具链](08-工程化与工具链)
   - [09-开发指南](09-开发指南)
+  - [Wiki-维护规范](Wiki-维护规范)
 
 ---
 仓库入口：[README](https://github.com/oneday5799/PeriphMonitor) · [AGENTS.md](https://github.com/oneday5799/PeriphMonitor/blob/main/AGENTS.md)

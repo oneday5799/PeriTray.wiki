@@ -1,7 +1,7 @@
 # PeriphMonitor 项目 WIKI
 
 > 面向开发者（本人/协作者）的完整知识库：架构设计、模块详解、踩坑复盘、工程化设施与开发指南。
-> 用户视角的功能介绍见仓库根目录 [README(https://github.com/oneday5799/PeriphMonitor/blob/main/README.md)，开发约定见 [AGENTS.md(https://github.com/oneday5799/PeriphMonitor/blob/main/AGENTS.md)。
+> 用户视角的功能介绍见仓库根目录 [README](https://github.com/oneday5799/PeriphMonitor/blob/main/README.md)，开发约定见 [AGENTS.md](https://github.com/oneday5799/PeriphMonitor/blob/main/AGENTS.md)。
 
 ## 快速导航
 
@@ -16,6 +16,7 @@
 | **[07-踩坑复盘·高频回归](07-踩坑复盘-高频回归)** ⭐ | 材质恒透明架构、托盘坐标缩放、弹窗 Z 序不变式、硬件固件对抗等 9 个反复修的问题域 | **改对应领域前必读，防重蹈覆辙** |
 | [08-工程化与工具链](08-工程化与工具链) | check.mjs 五类校验、pre-commit 闸门、CI/CD、发版流程 | 提交/发版 |
 | [09-开发指南](09-开发指南) | 本地运行、调试手段、常见任务 how-to、已否决路线 | 日常开发 |
+| [Wiki-维护规范](Wiki-维护规范) | 职责边界、维护时机矩阵（何时必须更）、操作流程与模板 | 更新 WIKI 前必读 |
 
 ## 一分钟项目画像
 
