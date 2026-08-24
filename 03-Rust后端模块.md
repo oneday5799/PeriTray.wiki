@@ -77,13 +77,14 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 
 内置 JSON + 用户 JSON（data 目录，更新不覆盖）合并加载，同 VID/PID 用户优先；mtime 缓存避免重复解析；LRU/RwLock 管理。
 
-### wireless_24g/（410 行）— 2.4G 接收器电量（实验性）
+### wireless_24g/（~530 行）— 2.4G 接收器电量（实验性）
 
 - 三层结构：`mod.rs` 对外入口 + TTL 缓存 / `hid_link.rs` hidapi Feature Report 传输层 / `drivers/` 协议族驱动目录
-- 驱动拓展：`drivers/mod.rs` 定义 `BatteryDriver` trait 与注册表 `DRIVERS`，**每协议族一个文件、设备以数据表维护**（razer.rs 首发 Orochi V2 Receiver 1532:0094）；新品牌加文件注册即可
+- 驱动拓展：`drivers/mod.rs` 定义 `BatteryDriver` trait 与注册表 `DRIVERS`，**每协议族一个文件、设备以数据表维护**；新品牌加文件注册即可
+- razer.rs（321 行）收录 OpenRazer 全系电量机型 **64 个 PID**（Orochi/Atheris/Pro Click/Viper/DeathAdder/Basilisk/Naga/Cobra/Mamba/Lancehead 等系列，含同款有线形态；蓝牙 PID 不收），参数严格照抄 OpenRazer 两张开关表：txid 三代（0x1F/0x3F/0xFF）× 时序四档（400ms Atheris 类 / 60ms VIPER 族 / 31ms 新代 / 1ms 默认）；不对称特例如 Viper V3 Pro 有线 31ms·无线 60ms 已逐行注释
+- 验证状态：Orochi V2（0x0094）经实机标定（原始值 35↔实际 13%），其余为同族协议移植未逐一实测；查询失败日志附响应前 16 字节 hex 供社区凭 debug.log 远程定位；单测覆盖 CRC/报文布局/刻度换算/PID 去重/参考行防回归
 - HID 枚举排序「厂商集合(≥0xFF00) → 鼠标集合(0x0001/0x0002) → 其余」：Orochi V2 无厂商集合，控制报文由 MI_00 鼠标集合应答 Feature Report（真机实测）
 - 缓存策略：成功值 TTL 5 分钟 + 失败负缓存 60 秒，后台线程惰性刷新（`REFRESHING` 单飞防并发）；手动刷新走同步强制路径，复用同一互斥避免并发访问同一 HID 设备
-- 协议来源：借鉴 OpenRazer 逆向所得协议事实（90 字节报文 / 0x07:0x80 命令字 / XOR-CRC[2..88) / 400ms 时序），Windows 用户态独立实现，运行时不依赖 OpenRazer；电量原始值为 **0-255 刻度**而非百分比，按 (raw/255)*100 换算（真机实测 35 ↔ 13%）
 
 ### device.rs（48 行）— 数据模型
 
