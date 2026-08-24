@@ -49,12 +49,13 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 
 ## 设备域
 
-### wmi_query.rs（291 行）— 设备查询管线主管道
+### wmi_query.rs（339 行）— 设备查询管线主管道
 
-- `query_devices`（wmi_query.rs:51）：完整管线见 [02 §3.1](02-架构总览)；WMI 复用主线程 COM（assume_initialized）
-- PNPCLASS 白名单常量（wmi_query.rs:107）：AudioEndpoint/Bluetooth/HIDClass/Keyboard/MEDIA/Mouse/Monitor
+- `query_devices(fresh_24g)`（wmi_query.rs:51）：完整管线见 [02 §3.1](02-架构总览)；WMI 复用主线程 COM（assume_initialized）
+- PNPCLASS 白名单常量：AudioEndpoint/Bluetooth/HIDClass/Keyboard/MEDIA/Mouse/Monitor
 - `BT_STATUS_CONNECTED` 字符串常量供 WMI 构造与托盘判断共用，避免字面量散落
 - 正则编译缓存（OnceLock），避免每次查询重复编译
+- 实验性：列表构建后经 `fill_24g_battery` 从 wireless_24g 缓存填充接收器电量（开关关闭旁路；fresh_24g=true 强制现查）
 
 ### bluetooth.rs（482 行）— 蓝牙连接管理
 
@@ -75,6 +76,14 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 ### device_data.rs（176 行）— 2.4G 设备库
 
 内置 JSON + 用户 JSON（data 目录，更新不覆盖）合并加载，同 VID/PID 用户优先；mtime 缓存避免重复解析；LRU/RwLock 管理。
+
+### wireless_24g/（410 行）— 2.4G 接收器电量（实验性）
+
+- 三层结构：`mod.rs` 对外入口 + TTL 缓存 / `hid_link.rs` hidapi Feature Report 传输层 / `drivers/` 协议族驱动目录
+- 驱动拓展：`drivers/mod.rs` 定义 `BatteryDriver` trait 与注册表 `DRIVERS`，**每协议族一个文件、设备以数据表维护**（razer.rs 首发 Orochi V2 Receiver 1532:0094）；新品牌加文件注册即可
+- HID 枚举排序「厂商集合(≥0xFF00) → 鼠标集合(0x0001/0x0002) → 其余」：Orochi V2 无厂商集合，控制报文由 MI_00 鼠标集合应答 Feature Report（真机实测）
+- 缓存策略：成功值 TTL 5 分钟 + 失败负缓存 60 秒，后台线程惰性刷新（`REFRESHING` 单飞防并发）；手动刷新走同步强制路径，复用同一互斥避免并发访问同一 HID 设备
+- 协议来源：借鉴 OpenRazer 逆向所得协议事实（90 字节报文 / 0x07:0x80 命令字 / XOR-CRC[2..88) / 400ms 时序），Windows 用户态独立实现，运行时不依赖 OpenRazer；电量原始值为 **0-255 刻度**而非百分比，按 (raw/255)*100 换算（真机实测 35 ↔ 13%）
 
 ### device.rs（48 行）— 数据模型
 
