@@ -80,13 +80,32 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 ### wireless_24g/（~950 行）— 2.4G 接收器电量（实验性）
 
 - 三层结构：`mod.rs` 对外入口 + TTL 缓存 / `hid_link.rs` hidapi Feature Report 传输层 / `drivers/` 协议族驱动目录
-- 驱动拓展：`drivers/mod.rs` 定义 `BatteryDriver` trait（matches/read_battery/identities/device_name）与注册表 `DRIVERS`。**组织约定：品牌子目录 `drivers/<品牌>/`，内为 `<设备类型>.rs` 驱动文件**（如 razer/mouse.rs），品牌级共享协议原语放子目录 mod.rs；驱动经 `identities()` 声明设备身份供识别注册表消费——身份与协议参数同表单一登记点；新「品牌+类型」在顶层注册表追加一行即可
+- 驱动拓展：`drivers/mod.rs` 定义 `BatteryDriver` trait（matches/read_battery/identities/device_name/display_override）与注册表 `DRIVERS`。**组织约定：品牌子目录 `drivers/<品牌>/`，内为 `<设备类型>.rs` 驱动文件**（如 razer/mouse.rs），品牌级共享协议原语放子目录 mod.rs；驱动经 `identities()` 声明设备身份供识别注册表消费——身份与协议参数同表单一登记点；新「品牌+类型」在顶层注册表追加一行即可
 - razer/mod.rs（199 行）：跨类型共享的协议原语（组包/CRC/回显校验/刻度换算）+ 品牌级参数词汇表 + 共用查询流程 read_battery_level()
 - razer/mouse.rs（249 行，64 个 PID）：Orochi/Atheris/Pro Click/Viper/DeathAdder/Basilisk/Naga/Cobra/Mamba/Lancehead 系列，参数照抄 razermouse_driver.c 两张开关表：txid 三代（0x1F/0x3F/0xFF）× 时序四档（400ms Atheris 类 / 60ms VIPER 族 / 31ms 新代 / 1ms 默认）；不对称特例如 Viper V3 Pro 有线 31ms·无线 60ms 已逐行注释
 - razer/keyboard.rs（173 行，12 个 PID）：BlackWidow V3/V4 Mini HyperSpeed、BlackWidow V3 Pro、BlackWidow V4 TKL HS、DeathStalker V2 Pro(TKL)，dev_type=keyboard；参数照抄 razerkbd_driver.c：txid 含键盘无线特有 0x9F，时序两档（600us→1ms / 4900us→5ms），接口索引差异由集合试探覆盖
 - 验证状态：Orochi V2（0x0094）经实机标定（原始值 35↔实际 13%），其余为同族协议移植未逐一实测；查询失败日志附响应前 16 字节 hex 供社区凭 debug.log 远程定位；单测覆盖 CRC/报文布局/刻度换算/PID 去重/参考行防回归
 - HID 枚举排序「厂商集合(≥0xFF00) → 鼠标集合(0x0001/0x0002) → 其余」：Orochi V2 无厂商集合，控制报文由 MI_00 鼠标集合应答 Feature Report（真机实测）
 - 缓存策略：成功值 TTL 5 分钟 + 失败负缓存 60 秒，后台线程惰性刷新（`REFRESHING` 单飞防并发）；手动刷新走同步强制路径，复用同一互斥避免并发访问同一 HID 设备
+
+### logitech/（mod.rs + hidpp.rs）— 罗技接收器电量（实验性）
+
+- 传输模型与雷蛇不同：HID++ 走 **output report 写 + input report 超时读**（hidapi `write`/`read_timeout`），hid_link 为其暴露 `open_path_handle`
+- 协议帧：`[rid=0x11][dev_idx][feat][(fn<<4)|sw_id][params]`；sw_id=`0x0C`（生态登记避开 OpenRGB/LGSTrayEx/Solaar/G HUB）
+- 电量路径优先级照抄 Solaar 实机分布：BatteryStatus(0x1000) → BatteryVoltage(0x1001，13 标定点插值表转百分比，覆盖 G Pro Wireless/G502 LS/G903 等) → UnifiedBattery(0x1004 func1)
+- 单下游简化：槽位 1..6 ping 扫描（兼唤醒），恰一台在线才读电量；≥2 台记日志返回失败
+- 接收器识别范围启发（046D & PID∈C500-C5FF）照抄 Solaar 口径；display_override 将下游设备名经管线替换卡片名
+
+#### 新设备接入参考索引
+
+| 场景 | 首选参考 |
+|------|----------|
+| 罗技新设备电量路径 | Solaar `docs/devices/` 实机 dump + `hidpp20.py battery_functions` |
+| 罗技协议行为/错误码 | Solaar `base.py/hidpp20.py`；logiops 作 C++ 对照实现 |
+| Windows 收发坑 | Mouser `_parse` report-ID 自适应、Solaar `hidapi_impl.py` 平台注释 |
+| 罗技 PID 型号库 | libratbag `data/` 设备定义 |
+| Rust 参考实现 | OpenLogi（openlogi-hidpp/openlogi-hid 子 crate） |
+| 跨品牌方法论 | Rainbow132 抓包逆向指南 |
 
 ### device.rs（48 行）— 数据模型
 
