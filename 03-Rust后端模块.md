@@ -55,7 +55,7 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 - PNPCLASS 白名单常量：AudioEndpoint/Bluetooth/HIDClass/Keyboard/MEDIA/Mouse/Monitor
 - `BT_STATUS_CONNECTED` 字符串常量供 WMI 构造与托盘判断共用，避免字面量散落
 - 正则编译缓存（OnceLock），避免每次查询重复编译
-- 实验性：列表构建后经 `fill_24g_battery` 从 wireless_24g 缓存填充接收器电量（开关关闭旁路；fresh_24g=true 强制现查）
+- 列表构建后经 `fill_24g_battery` 从 wireless_24g 缓存填充接收器电量（恒启用，无开关；fresh_24g=true 强制现查）
 
 ### bluetooth.rs（482 行）— 蓝牙连接管理
 
@@ -77,7 +77,7 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 
 识别注册表 = **驱动编译期内置身份**（Σ `BatteryDriver.identities()`）⊕ **用户自定义文件**（`data/wireless_24g_devices_user.json`，同键最高优先、mtime 热重载）。内置 `wireless_24g_devices.json` 已废除——驱动是其所收录设备的身份数据权威源，结构性消灭「驱动有/注册表无」的死行。合并逻辑为纯函数（单测直接验证优先级）；对外查询 API（is_wireless_24g/get_device_name/get_device_type）签名不变。
 
-### wireless_24g/（~950 行）— 2.4G 接收器电量（实验性）
+### wireless_24g/（~1900 行）— 2.4G 接收器电量
 
 - 三层结构：`mod.rs` 对外入口 + TTL 缓存 / `hid_link.rs` hidapi Feature Report 传输层 / `drivers/` 协议族驱动目录 / `persist.rs` 成功电量落盘
 - 驱动拓展：`drivers/mod.rs` 定义 `BatteryDriver` trait（matches/read_battery/identities/device_name/display_override）与注册表 `DRIVERS`。**组织约定：品牌子目录 `drivers/<品牌>/`，内为 `<设备类型>.rs` 驱动文件**（如 razer/mouse.rs），品牌级共享协议原语放子目录 mod.rs；驱动经 `identities()` 声明设备身份供识别注册表消费——身份与协议参数同表单一登记点；新「品牌+类型」在顶层注册表追加一行即可
@@ -88,7 +88,7 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 - HID 枚举排序「厂商集合(≥0xFF00) → 鼠标集合(0x0001/0x0002) → 其余」：Orochi V2 无厂商集合，控制报文由 MI_00 鼠标集合应答 Feature Report（真机实测）
 - 缓存策略：成功值 TTL 5 分钟 + 失败负缓存 60 秒，后台线程惰性刷新（`REFRESHING` 单飞防并发）；手动刷新走同步强制路径，复用同一互斥避免并发访问同一 HID 设备；成功值批量收尾落盘 `data/24g_battery_cache.json`（仅成功值、损坏自愈），进程重启以「已过期」种子载入——SWR 延伸至跨重启，首启即显上次电量（修复「已刷新」toast 早于电量显示）
 
-### logitech/（mod.rs + hidpp.rs）— 罗技接收器电量（实验性）
+### logitech/（mod.rs + hidpp.rs）— 罗技接收器电量
 
 - 传输模型与雷蛇不同：HID++ 走 **output report 写 + input report 超时读**（hidapi `write`/`read_timeout`），hid_link 为其暴露 `open_path_handle`
 - 协议帧：`[rid=0x11][dev_idx][feat][(fn<<4)|sw_id][params]`；sw_id=`0x0C`（生态登记避开 OpenRGB/LGSTrayEx/Solaar/G HUB）
