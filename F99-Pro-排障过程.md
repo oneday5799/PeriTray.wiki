@@ -61,11 +61,30 @@
 | `send_output_report()` | `HidD_SetOutputReport` | 控制端点 SET_REPORT | ❌ 固件不响应 |
 | `send_feature_report()` | `HidD_SetFeature` | 控制端点 | ❌ 描述符未定义 |
 
-**根因**：`kbdclass` 只锁**键盘集合**（Usage Page `0x01`/`0x06`）的中断 OUT 端点。**vendor 集合**（Usage Page `0xFF02`）的中断 OUT 端点**未被锁定**，`write()` = `WriteFile` 可以自由写入。
+**假设**：`kbdclass` 只锁**键盘集合**（Usage Page `0x01`/`0x06`）的中断 OUT 端点。**vendor 集合**（Usage Page `0xFF02`）的中断 OUT 端点**未被锁定**，`write()` = `WriteFile` 可以自由写入。
 
-之前 `write()` 返回 `ACCESS_DENIED` 的测试，可能是在错误的接口（键盘集合）上执行的，不代表 vendor 集合不可写。
+### 第五轮：write() 实测（v1.3.1-beta.5）
 
-## 最终方案
+**操作**：改用 `write()`（WriteFile → 中断 OUT）+ `read_timeout` 循环 poll（30ms×16）。
+
+**结果**：
+- 集合 1（0xFF02, ifc=1）：`write()` **成功**（WriteFile 返回 OK，无 ACCESS_DENIED），但 `read_timeout` 500ms 内**无任何数据返回**
+- 集合 2（0xFF04, ifc=1）：`write()` 失败 `WriteFile: (0x00000001) 函数不正确`
+
+**关键发现**：
+- vendor 集合的中断 OUT **确实不被 kbdclass 锁**（write 成功）
+- 但设备**不回复**中断 IN 响应
+- C hidapi 与 Rust hidapi 机制完全一致（均调用 `WriteFile` / `ReadFile`），排除 API 路径差异
+- OpenRGB 项目的 Python `hid.write()` 底层也调用 `WriteFile`，理论上相同
+
+**可能原因**：
+1. Windows HID 类驱动的多集合路由：每个集合有独立设备栈，`ReadFile` 可能无法跨集合接收响应
+2. 固件差异：Windows 端固件可能需要不同的命令格式或初始化序列
+3. 设备状态：可能需要先发送特定命令激活 vendor 通道
+
+**结论**：F99 Pro 在 Windows 上**暂不支持**。write 可达但设备不回复，根本原因待进一步排查（可能需要 WinUSB/libusb 直接访问 USB 端点）。
+
+## 最终状态
 
 ### 传输层
 
@@ -114,6 +133,6 @@ protocol.md 明确"both 0xFF02 and 0xFF04 accept commands"，0xFF02 为文档首
 ## 参考资料
 
 - [aula-x99-pro-driver-linux PROTOCOL.md](https://github.com/...) — 协议规范
-- [AULA-F99-PRO-OpenRGB kb.py](https://github.com/...) — Windows 参考实现
+- [AULA-F99-PRO-OpenRGB kb.py](https://github.com/...) — 参考实现（Python hidapi，未验证 Windows 实际可用性）
 - [hidapi Windows 源码](https://github.com/...) — `write()` = `WriteFile`, `send_output_report()` = `HidD_SetOutputReport`
 - [11-支持设备列表](11-支持设备列表) — 设备清单
