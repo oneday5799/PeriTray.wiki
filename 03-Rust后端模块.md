@@ -113,7 +113,7 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 
 ## 音频域
 
-### audio.rs（672 行）— Core Audio 公开 API 封装
+### audio.rs（712 行）— Core Audio 公开 API 封装
 
 - 数据结构：`AudioDevice` / `AudioSession`（含 pid、Arc<str> 图标 data URL）/ `VolumeChangeEvent`
 - `with_enumerator`：IMMDeviceEnumerator RAII 获取模板
@@ -144,11 +144,11 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 - `with_config / with_config_mut` 闭包式访问；`log_once` 防日志刷屏
 - `LogRetention` 枚举控制日志保留策略
 
-### process.rs（200 行）— 进程级基础工具集
+### process.rs（302 行）— 进程级基础工具集
 
-模块名沿用历史。内容：`append_log` 日志子系统（exe 同目录 debug.log，GetLocalTime 本地时间戳）、`clean_old_logs` 保留策略清理、`to_wide` 宽字符转换、`shell_open` 及各类系统面板打开器（声音控制面板四页/设置页 ms-settings 跳转/sndvol）。约三分之二模块依赖它，新增跨模块基础工具优先落此处。
+模块名沿用历史。内容：`append_log` 日志子系统（exe 同目录 `logs/` 子目录，按天轮转 `debug_{YYYYMMDD}.log`，once 模式写 `debug_once_{pid}.log`，GetLocalTime 本地时间戳）、`clean_old_logs` 按保留天数清理（跳过当前活动文件）、`to_wide` 宽字符转换、`shell_open` 及各类系统面板打开器（声音控制面板四页/设置页 ms-settings 跳转/sndvol）。约三分之二模块依赖它，新增跨模块基础工具优先落此处。
 
-### commands.rs（481 行）— Tauri 命令薄封装层
+### commands.rs（520 行）— Tauri 命令薄封装层
 
 ~40 个 #[tauri::command]，职责限于：参数校验 → 调用域模块 → 写配置 → emit 相应事件。值得注意的实现：
 
@@ -167,6 +167,6 @@ tauri_plugin_global_shortcut 封装：启动注册、`sync_device_shortcuts` 配
 - `LAST_STATUS` 全局缓存最近一次检查结果（成功与失败均存），供关于页 infobar 持久展示与 `get_update_status` 命令读取
 - `check_and_store`：spawn_blocking 包裹 + 任务级失败不覆盖旧状态的区分逻辑
 
-### app_icon.rs（326 行）— 应用图标服务
+### app_icon.rs（467 行）— 应用图标服务
 
-`get_process_name_by_pid`（exe 版本信息 FileDescription 优先）/ `get_app_icon_by_pid`：进程图标提取 → PNG 编码 → data URL → LRU 缓存（Arc<str> 共享，免克隆）。
+`get_process_name_by_pid`（exe 版本信息 FileDescription 优先）/ `get_app_icon_by_pid`：进程图标提取 → PNG 编码 → data URL → LRU 缓存（Arc<str> 共享，免克隆）。exe 路径查询双路径：`query_exe_path_by_openprocess`（低权限 OpenProcess + 长路径安全，PROCESS_QUERY_LIMITED_INFORMATION）为主，PPL 等受保护进程降级走 `query_exe_path_by_nt`（NtQuerySystemInformation SystemProcessIdInformation，纯内核查询无需打开句柄）。NT 返回的 `\Device\HarddiskVolumeN\...` 设备路径经 `normalize_image_path` 枚举本机盘符（GetLogicalDriveStringsW + QueryDosDeviceW）转回 Win32 路径。

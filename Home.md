@@ -25,7 +25,7 @@ PeriphMonitor 是一款 Windows 系统托盘外设监控工具：WMI + WinRT 蓝
 
 技术形态：
 
-- **Tauri v2**（Rust 后端 ~6700 行，20 个模块）+ **纯 HTML/CSS/JS 前端**（~7000 行，无构建流程，`cargo build` 时嵌入二进制）
+- **Tauri v2**（Rust 后端 ~10700 行，20 个模块）+ **纯 HTML/CSS/JS 前端**（~7000 行，无构建流程，`cargo build` 时嵌入二进制）
 - 大量 Win32/COM 直接互操作：DWM 材质、WebView2 生命周期、未公开的 Core Audio 策略接口
 - 工程闸门：pre-commit 五类校验 + Rust fmt/check 零警告 + CI 复跑全套
 
