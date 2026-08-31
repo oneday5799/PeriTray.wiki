@@ -1,15 +1,16 @@
 # 03 · Rust 后端模块详解
 
-20 个模块按域分组。行数为 2026-08-24 快照，随演进变化。
+25 个模块按域分组。行数为 2026-09-01 快照，随演进变化。
 
 ## 窗口域
 
-### main.rs（394 行）— 入口与看门狗
+### main.rs（459 行）— 入口与看门狗
 
-- `install_panic_hook()`（main.rs:30）：panic 落盘 `[panic]` 日志 + MessageBox 再退出；payload 与 location 双提取
-- `wait_process_exit()`（main.rs:73）：OpenProcess + WaitForSingleObject 内核级等待，看门狗重启专用
+- `install_panic_hook()`：panic 落盘 `[panic]` 日志 + MessageBox 再退出；payload 与 location 双提取
+- `wait_process_exit()`：OpenProcess + WaitForSingleObject 内核级等待，看门狗重启专用
 - `watchdog_self_restart()`（main.rs:92）：spawn 自身 `--autostart --watchdog-restart=<pid>` 后 exit(0)
-- 启动时序、命令注册表、看门狗线程、on_window_event 路由——详见 [02 §2](02-架构总览)
+- setup 装配已拆为命名函数（纯搬移行为零变化）：`forward_second_instance`（单实例转发）/ `spawn_dev_open_settings`（调试自动开窗）/ `spawn_startup_update_check`（启动更新检测+Toast）/ `spawn_watchdog`（看门狗线程）/ `handle_window_event`（窗口事件）
+- 启动时序、命令注册表——详见 [02 §2](02-架构总览)
 - `#![warn(unused_imports, dead_code)]` 全局 lint，pre-commit 强制零警告
 
 ### popup.rs（253 行）— 弹出面板生命周期
@@ -21,18 +22,31 @@
 - `animate_close` 末尾 `suspend_webview`：渲染进程休眠既是内存优化也是 B 类假死根治的一半
 - `create()`：恒透明出生（`transparent(true)` 无条件）；圆角 DWMWA_WINDOW_CORNER_PREFERENCE=33
 
-### windows.rs（768 行）— Win32/COM 互操作工具箱
+### windows.rs（488 行）— 窗口定位/层级/通知基础设施
 
 | 区块 | 内容 |
 |------|------|
 | `browser_args()` | WebView2 附加参数：renderer-process-limit=1 等；硬件加速关闭时追加 --disable-gpu 族 |
 | `open_settings_inner` | 已有窗口重开路径整体 spawn 化；新建走 async_runtime；两路径均恒透明出生 |
+| `monitor_*` / `resolve_work_area` / `clamp_window_to_work_area` | 显示器定位/工作区换算/跨 DPI 钳制 |
 | `system_dark_mode()` | 读注册表 `AppsUseLightTheme` |
 | `place_below_taskbar()` | FindWindowW("Shell_TrayWnd") + SetWindowPos 插队到任务栏正下方（topmost 波段内）；Explorer 重启间隙找不到任务栏则保持原序 |
-| 材质模块 `material::apply/remove` | 三层降级：DWMWA_SYSTEMBACKDROP_TYPE(38) → DWMWA_MICA_EFFECT(1029) → SetWindowCompositionAttribute BlurBehind（未公开 API，LoadLibrary 动态解析）；`check_material_support` 用 RtlGetVersion 按 build 号判定（mica≥22000，acrylic≥17763） |
-| `set_window_material` | 恒透明架构运行时切换协议：先 emit `material-changed` 让前端铺 CSS，再延迟 120ms 摘 DWM 背景板且执行前复核配置防快速往返竞态 |
-| `set_webview_bg_color` | QI ICoreWebView2Controller2 vtable slot 16 SetDefaultBackgroundColor；`ensure_webview_bg_transparent` 带 4 次退避重试 |
-| `suspend/resume_webview` | ICoreWebView2_3 TrySuspend(vt:68)/Resume(vt:69)，IID `{A0D6DF20-3B92-416D-AA0C-437A9C727857}`；前置/后置 put_IsVisible；`try_suspend_cb` 是手写的最小 COM 回调对象（#[repr(C)] vtable 结构）。**vtable 偏移注释是改这段代码的唯一依据，动前先读 windows.rs:255-270 注释块** |
+| `resolve_toast_icon` / `build_toast` / `AUMID` | Toast 图标解析 + 通知装配；AUMID 常量已被 battery_notify/main 复用 |
+| `register_aumid` | 开始菜单快捷方式写入 AUMID，使 Windows 通知显示应用图标 |
+
+> 原 windows.rs 的 DWM 材质与 WebView2 底层控制已于 4e91532 拆至
+> window_material.rs / webview.rs（见下）。
+
+### webview.rs（287 行）— WebView2 底层 COM 控制
+
+- `set_webview_bg_color`：QI ICoreWebView2Controller2 vtable slot 16 SetDefaultBackgroundColor；`ensure_webview_bg_transparent` 带 4 次退避重试（恒透明架构关键）
+- `suspend/resume_webview`：ICoreWebView2_3 TrySuspend(vt:68)/Resume(vt:69)，IID `{A0D6DF20-3B92-416D-AA0C-437A9C727857}`；前置/后置 put_IsVisible；`try_suspend_cb` 是手写的最小 COM 回调对象。**vtable 偏移注释是改这段代码的唯一依据**
+
+### window_material.rs（309 行）— DWM 窗口材质
+
+- 三层降级：DWMWA_SYSTEMBACKDROP_TYPE(38) → DWMWA_MICA_EFFECT(1029) → SetWindowCompositionAttribute BlurBehind（未公开 API，LoadLibrary 动态解析）
+- `check_material_support` 用 RtlGetVersion 按 build 号判定（mica≥22000，acrylic≥17763）
+- `set_window_material`：恒透明架构运行时切换协议——先 emit `material-changed` 让前端铺 CSS，再延迟 120ms 摘 DWM 背景板且执行前复核配置防快速往返竞态
 
 ### tray.rs（524 行）— 托盘与后台监听
 
@@ -113,15 +127,20 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 
 ## 音频域
 
-### audio.rs（712 行）— Core Audio 公开 API 封装
+### audio.rs（443 行）— Core Audio 设备枚举/音量/会话 API
 
-- 数据结构：`AudioDevice` / `AudioSession`（含 pid、Arc<str> 图标 data URL）/ `VolumeChangeEvent`
+- 数据结构：`AudioDevice` / `AudioSession`（含 pid、Arc<str> 图标 data URL）/ `VolumeChangeEvent` / `SessionDeviceNames`
 - `with_enumerator`：IMMDeviceEnumerator RAII 获取模板
-- `set_default_device`（audio.rs:56）：**IPolicyConfig 未公开接口 vtable slot 13**（SetDefaultEndpoint），CoCreateInstance 手调，三 role 循环设置
 - 设备音量族：`set_device_volume / toggle_device_mute / set_device_mute / set_shutdown_volumes`
 - 会话族：`enumerate_audio_sessions`（进程名优先 FileDescription 版本信息）、`set_session_volume/mute`
-- **应用级设备切换**（audio.rs:581-660）：SetPersistedDefaultAudioEndpoint/GetPersistedDefaultAudioEndpoint 未公开接口。deviceId 必须打包为设备接口路径 `\?\SWD#MMDEVAPI#<id>#<后缀>`——裸 id 会得到 0x80070057 静默失败（052d113 根因，详见 [07 §6](07-踩坑复盘-高频回归)）
+- `resolve_session_device_names`：策略↔枚举桥接——查询各 pid 的覆盖设备名（调用 audio_policy::get_session_device 后映射到系统友好名）
 - 快捷键动作：adjust_default_volume_up/down/toggle_default_mute 经 keybd_event 发 VK_VOLUME_* 虚拟键（借系统原生行为）
+
+### audio_policy.rs（281 行）— 音频策略接口（自 audio.rs 拆出）
+
+- `set_default_device`/`set_default_device_raw`：**IPolicyConfig 未公开接口 vtable slot 13**（SetDefaultEndpoint），CoCreateInstance 手调，三 role 循环设置
+- 应用级设备切换 `set_session_device`/`get_session_device`：SetPersistedDefaultAudioEndpoint/GetPersistedDefaultAudioEndpoint 未公开接口。deviceId 必须打包为设备接口路径 `\?\SWD#MMDEVAPI#<id>#<后缀>`——裸 id 会得到 0x80070057 静默失败（052d113 根因，详见 [07 §6](07-踩坑复盘-高频回归)）
+- `CLSID_POLICY_CONFIG` / `IID_IUNKNOWN` 常量归一于此，经 audio.rs pub(crate) use 重导出供 audio_spatial 复用
 
 ### audio_notify.rs（487 行）— 音频事件推送
 
@@ -144,9 +163,9 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 - `with_config / with_config_mut` 闭包式访问；`log_once` 防日志刷屏
 - `LogRetention` 枚举控制日志保留策略
 
-### process.rs（302 行）— 进程级基础工具集
+### process.rs（321 行）— 进程级基础工具集
 
-模块名沿用历史。内容：`append_log` 日志子系统（exe 同目录 `logs/` 子目录，按天轮转 `debug_{YYYYMMDD}.log`，once 模式写 `debug_once_{pid}.log`，GetLocalTime 本地时间戳）、`clean_old_logs` 按保留天数清理（跳过当前活动文件）、`to_wide` 宽字符转换、`shell_open` 及各类系统面板打开器（声音控制面板四页/设置页 ms-settings 跳转/sndvol）。约三分之二模块依赖它，新增跨模块基础工具优先落此处。
+模块名沿用历史。内容：`append_log` 日志子系统（exe 同目录 `logs/` 子目录，按天轮转 `debug_{YYYYMMDD}.log`，once 模式写 `debug_once_{pid}.log`，GetLocalTime 本地时间戳）、`clean_old_logs` 按保留天数清理（跳过当前活动文件）、`to_wide` 宽字符转换、`load_library`/`get_proc_address`（kernel32 LoadLibraryA/GetProcAddress 封装，audio_policy/xinput 共用）、`shell_open` 及各类系统面板打开器（声音控制面板四页/设置页 ms-settings 跳转/sndvol）。约三分之二模块依赖它，新增跨模块基础工具优先落此处。
 
 ### commands.rs（520 行）— Tauri 命令薄封装层
 
