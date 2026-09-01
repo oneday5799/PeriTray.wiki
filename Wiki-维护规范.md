@@ -1,6 +1,6 @@
 # Wiki-维护规范
 
-> 本文是 WIKI 自身的维护约定。**强制约束以 [AGENTS.md](https://github.com/oneday5799/PeriphMonitor/blob/main/AGENTS.md)「项目 Wiki 维护」节为准**，本页是其展开与操作手册。
+> 本文是 WIKI 自身的维护约定。**强制约束以 [AGENTS.md](https://github.com/oneday5799/PeriTray/blob/main/AGENTS.md)「项目 Wiki 维护」节为准**，本页是其展开与操作手册。
 
 ## 1. 定位与职责边界（防漂移）
 
@@ -52,18 +52,18 @@ beta 版不强制校准轮；连续多个 beta 合并晋级正式版时补做一
 ### 工作区（固定位置，勿用系统临时目录）
 
 ```
-D:\Code\PeriphMonitor.wiki        # 与主仓并列克隆
+D:\Code\PeriTray.wiki        # 与主仓并列克隆
 ```
 
 ```bash
-cd D:/Code/PeriphMonitor.wiki
+cd D:/Code/PeriTray.wiki
 git pull                          # 先同步远端
 # …编辑页面…
 git add -A && git commit -m "wiki: <中文一句话>"
 git push origin master            # wiki 仓库无 pre-commit，自检靠 §5 清单
 ```
 
-工作区丢失时重新 clone：`git clone https://github.com/oneday5799/PeriphMonitor.wiki.git`。
+工作区丢失时重新 clone：`git clone https://github.com/oneday5799/PeriTray.wiki.git`。
 
 ### 提交规范
 - wiki 仓库提交标题 `wiki: 中文一句话` 即可，body 可省略

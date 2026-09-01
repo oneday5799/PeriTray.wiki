@@ -1,4 +1,4 @@
-**PeriphMonitor Wiki**
+**PeriTray Wiki**
 
 - [Home](Home)
 - **总览**
@@ -18,4 +18,4 @@
   - [Wiki-维护规范](Wiki-维护规范)
 
 ---
-仓库入口：[README](https://github.com/oneday5799/PeriphMonitor) · [AGENTS.md](https://github.com/oneday5799/PeriphMonitor/blob/main/AGENTS.md)
+仓库入口：[README](https://github.com/oneday5799/PeriTray) · [AGENTS.md](https://github.com/oneday5799/PeriTray/blob/main/AGENTS.md)

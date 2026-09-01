@@ -1,7 +1,9 @@
-# PeriphMonitor 项目 WIKI
+# PeriTray 项目 WIKI
+
+> 本项目原名为 PeriphMonitor，现更名为 PeriTray。
 
 > 面向开发者（本人/协作者）的完整知识库：架构设计、模块详解、踩坑复盘、工程化设施与开发指南。
-> 用户视角的功能介绍见仓库根目录 [README](https://github.com/oneday5799/PeriphMonitor/blob/main/README.md)，开发约定见 [AGENTS.md](https://github.com/oneday5799/PeriphMonitor/blob/main/AGENTS.md)。
+> 用户视角的功能介绍见仓库根目录 [README](https://github.com/oneday5799/PeriTray/blob/main/README.md)，开发约定见 [AGENTS.md](https://github.com/oneday5799/PeriTray/blob/main/AGENTS.md)。
 
 ## 快速导航
 
@@ -21,7 +23,7 @@
 
 ## 一分钟项目画像
 
-PeriphMonitor 是一款 Windows 系统托盘外设监控工具：WMI + WinRT 蓝牙 + PnP 枚举实时检测音频/USB/蓝牙/电池/显示器设备，提供音量控制（设备级/应用会话级/空间音效）、蓝牙连接管理、全局快捷键。界面为 WinUI 风格的 popup（弹出面板）+ settings（设置页）双页体系。
+PeriTray 是一款 Windows 系统托盘外设监控工具：WMI + WinRT 蓝牙 + PnP 枚举实时检测音频/USB/蓝牙/电池/显示器设备，提供音量控制（设备级/应用会话级/空间音效）、蓝牙连接管理、全局快捷键。界面为 WinUI 风格的 popup（弹出面板）+ settings（设置页）双页体系。
 
 技术形态：
 
