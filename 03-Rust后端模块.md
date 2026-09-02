@@ -76,6 +76,7 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 - `bt_action(name, action)`（bluetooth.rs:335）：连接/断开统一入口；纯 Rust 实现（曾为 C#/PowerShell 方案，1286b22 重写）
 - 蓝牙操作全局锁防并发干扰适配器状态；RAII 包装 HANDLE/COM 对象
 - `find_paired_bluetooth_devices`：WinRT DeviceInformation 枚举配对设备；BLE 设备经 GATT Battery Service 读电量
+- 电量双通道：BLE 走 GATT Battery Service（0x180F/0x2A19）；经典蓝牙（BTC）走 SetupDi 设备属性 `DEVPKEY_Device_BatteryLevel`（内联 FFI，`read_btc_battery_from_device_id`）。两通道按 `BtKind` 分派，SWR 缓存（成功 5 分钟 / 失败负缓存 60 秒）
 - `check_device_connection`：用 core_name 比较（勿用原始名直接比较，2e4185e 教训）
 
 ### classify.rs（160 行）— 设备分类
