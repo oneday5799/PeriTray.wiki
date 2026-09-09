@@ -1,14 +1,14 @@
 # 03 · Rust 后端模块详解
 
-25 个模块按域分组。行数为 2026-09-01 快照，随演进变化。
+27 个模块按域分组。行数为 2026-09-09 快照，随演进变化。
 
 ## 窗口域
 
-### main.rs（459 行）— 入口与看门狗
+### main.rs（477 行）— 入口与看门狗
 
 - `install_panic_hook()`：panic 落盘 `[panic]` 日志 + MessageBox 再退出；payload 与 location 双提取
 - `wait_process_exit()`：OpenProcess + WaitForSingleObject 内核级等待，看门狗重启专用
-- `watchdog_self_restart()`（main.rs:92）：spawn 自身 `--autostart --watchdog-restart=<pid>` 后 exit(0)
+- `watchdog_self_restart()`（main.rs:102）：spawn 自身 `--autostart --watchdog-restart=<pid>` 后 exit(0)
 - setup 装配已拆为命名函数（纯搬移行为零变化）：`forward_second_instance`（单实例转发）/ `spawn_dev_open_settings`（调试自动开窗）/ `spawn_startup_update_check`（启动更新检测+Toast）/ `spawn_watchdog`（看门狗线程）/ `handle_window_event`（窗口事件）
 - 启动时序、命令注册表——详见 [02 §2](02-架构总览)
 - `#![warn(unused_imports, dead_code)]` 全局 lint，pre-commit 强制零警告
@@ -16,9 +16,9 @@
 ### popup.rs（253 行）— 弹出面板生命周期
 
 - `cubic_bezier`（popup.rs:12）：Win11 风格缓动曲线的牛顿迭代求解器
-- `compute_position`（popup.rs:38）：托盘坐标 → 目标位置（tray_y - POPUP_H - 15）与屏外起点
+- `compute_position`（popup.rs:48）：托盘坐标 → 目标位置（tray_y - POPUP_H - 15）与屏外起点
 - 三个入口 `toggle / open_popup / close_popup` 均有 ANIMATING 门禁；`close_popup` 额外 is_visible 防护使其可被失焦事件安全重复分发
-- `show()`（popup.rs:122）：**resume_webview → 屏外定位 → 置顶 → show → place_below_taskbar** 的固定顺序——顺序即不变式，勿重排（教训见 [07 §3](07-踩坑复盘-高频回归)）
+- `show()`（popup.rs:172）：**resume_webview → 屏外定位 → 置顶 → show → place_below_taskbar** 的固定顺序——顺序即不变式，勿重排（教训见 [07 §3](07-踩坑复盘-高频回归)）
 - `animate_close` 末尾 `suspend_webview`：渲染进程休眠既是内存优化也是 B 类假死根治的一半
 - `create()`：恒透明出生（`transparent(true)` 无条件）；圆角 DWMWA_WINDOW_CORNER_PREFERENCE=33
 
@@ -48,11 +48,11 @@
 - `check_material_support` 用 RtlGetVersion 按 build 号判定（mica≥22000，acrylic≥17763）
 - `set_window_material`：恒透明架构运行时切换协议——先 emit `material-changed` 让前端铺 CSS，再延迟 120ms 摘 DWM 背景板且执行前复核配置防快速往返竞态
 
-### tray.rs（524 行）— 托盘与后台监听
+### tray.rs（593 行）— 托盘与后台监听
 
-- `setup_tray`（tray.rs:218）：自启状态同步 → 构建音频子菜单 → 主菜单 → TrayIconBuilder 接线
+- `setup_tray`（tray.rs:264）：自启状态同步 → 构建音频子菜单 → 主菜单 → TrayIconBuilder 接线
 - **菜单事件处理铁律实例**（tray.rs:246-247 注释）：show/volume/settings/about/audio_dev_ 分支全部 `std::thread::spawn` 移出事件线程
-- 左键点击（tray.rs:328-347）：spawn 内做坐标换算（**物理坐标 x/y 都要除缩放系数**，双臂匹配）+ toggle
+- 左键点击（tray.rs:365-376）：spawn 内做坐标换算（**物理坐标 x/y 都要除缩放系数**，双臂匹配）+ toggle
 - `start_device_watcher`：10s 轮询设备缓存，diff 变化才 spawn 更新 tooltip
 - `start_theme_watcher`（tray.rs:116）：RegNotifyChangeKeyValue + 事件等待，深浅色切换事件驱动刷新图标（四象限：深/浅 × devices/volume）
 - `config-changed` / `tray-devices-changed` / `audio-devices-changed` 三个内部事件接线
@@ -88,7 +88,7 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 - `core_name(n)`：取括号内核心名并剥离蓝牙协议后缀（Hands-Free/Stereo/LE/Audio 等）。**注意与 tray::simplify_device_name 语义不同——本函数剥后缀返回 String，两者勿互换**（dedup.rs 头部注释显式警告）
 - `try_insert`：核心名 + 连接类型联合判重，cn_index 倒排索引加速
 
-### device_data.rs（279 行）— 2.4G 识别注册表
+### device_data.rs（294 行）— 2.4G 识别注册表
 
 识别注册表 = **驱动编译期内置身份**（Σ `BatteryDriver.identities()`）⊕ **用户自定义文件**（`data/wireless_24g_devices_user.json`，同键最高优先、mtime 热重载）。内置 `wireless_24g_devices.json` 已废除——驱动是其所收录设备的身份数据权威源，结构性消灭「驱动有/注册表无」的死行。合并逻辑为纯函数（单测直接验证优先级）；对外查询 API（is_wireless_24g/get_device_name/get_device_type）签名不变。
 
@@ -158,17 +158,18 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 
 ## 支撑域
 
-### config.rs（253 行）— 配置单例
+### config.rs（371 行）— 配置单例
 
 - `Config` 结构约 30 字段（完整字段清单见 config.rs:56-115），serde 序列化 JSON 存 exe 同目录
-- `with_config / with_config_mut` 闭包式访问；`log_once` 防日志刷屏
+- `with_config / with_config_mut` 闭包式访问；`with_config_mut` 内含脏检查（序列化内容与上次比对，未变化跳过写盘）+ 原子写入（先写临时文件再 rename 替换）
+- `log_once` 防日志刷屏
 - `LogRetention` 枚举控制日志保留策略
 
-### process.rs（321 行）— 进程级基础工具集
+### process.rs（353 行）— 进程级基础工具集
 
 模块名沿用历史。内容：`append_log` 日志子系统（exe 同目录 `logs/` 子目录，按天轮转 `debug_{YYYYMMDD}.log`，once 模式写 `debug_once_{pid}.log`，GetLocalTime 本地时间戳）、`clean_old_logs` 按保留天数清理（跳过当前活动文件）、`to_wide` 宽字符转换、`load_library`/`get_proc_address`（kernel32 LoadLibraryA/GetProcAddress 封装，audio_policy/xinput 共用）、`shell_open` 及各类系统面板打开器（声音控制面板四页/设置页 ms-settings 跳转/sndvol）。约三分之二模块依赖它，新增跨模块基础工具优先落此处。
 
-### commands.rs（520 行）— Tauri 命令薄封装层
+### commands.rs（555 行）— Tauri 命令薄封装层
 
 ~40 个 #[tauri::command]，职责限于：参数校验 → 调用域模块 → 写配置 → emit 相应事件。值得注意的实现：
 
