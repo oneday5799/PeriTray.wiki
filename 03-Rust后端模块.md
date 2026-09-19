@@ -37,10 +37,10 @@
 > 原 windows.rs 的 DWM 材质与 WebView2 底层控制已于 4e91532 拆至
 > window_material.rs / webview.rs（见下）。
 
-### webview.rs（287 行）— WebView2 底层 COM 控制
+### webview.rs（430 行）— WebView2 底层 COM 控制
 
 - `set_webview_bg_color`：QI ICoreWebView2Controller2 vtable slot 16 SetDefaultBackgroundColor；`ensure_webview_bg_transparent` 带 4 次退避重试（恒透明架构关键）
-- `suspend/resume_webview`：ICoreWebView2_3 TrySuspend(vt:68)/Resume(vt:69)，IID `{A0D6DF20-3B92-416D-AA0C-437A9C727857}`；前置/后置 put_IsVisible；`try_suspend_cb` 是手写的最小 COM 回调对象。**vtable 偏移注释是改这段代码的唯一依据**
+- `suspend/resume_webview`：走 `webview2-com-sys` 类型安全 API（`controller.CoreWebView2()` → `cast::<ICoreWebView2_3>()` → `TrySuspend` / `Resume`），**不再手抄 IID、不再手写 vtable 偏移**；前置 `SetIsVisible(false)` 是 `TrySuspend` 的硬性前置条件。完成回调 `try_suspend_cb` 仍是**手写的最小 COM 对象**，但已实现**真实引用计数 + 契约合规的 QI**。⭐ **引用计数约定**（2026-09-20 实测，WebView2 运行时 **137.0.3296.52**）：`create()` 置 1 归调用方；**成功路径运行时恰好 1×AddRef → Invoke → 1×Release**；**失败路径**（`IsVisible=TRUE` ⇒ 同步 `HRESULT_FROM_WIN32(ERROR_INVALID_STATE)`）运行时**零次引用操作** ⇒ 调用方**无论成败都只释放自己那一份**（`release_owned`），两条路径都恰好回收一次。⚠️ 旧实现（`add_ref` 恒返回 1 + `release` 无条件回收）只在「Release 恰好一次」时正确，而 WebView2 是 **Evergreen**（运行时自动更新）⇒ 那种写法不构成保证。**改这段代码前先读 `webview.rs` 的 `try_suspend_cb` 模块头注释。**
 
 ### window_material.rs（309 行）— DWM 窗口材质
 
