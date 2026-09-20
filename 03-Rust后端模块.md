@@ -1,28 +1,35 @@
 # 03 · Rust 后端模块详解
 
-27 个模块按域分组。行数为 2026-09-09 快照，随演进变化。
+27 个模块按域分组。行数为 2026-09-20 快照（as-of 主仓 `8a42d8d`），随演进变化。
+
+> **行数 as-of 主仓 `8a42d8d`（2026-09-20）**，本次全量重 derive。
+> ⚠️ 旧值（页面自称「2026-09-09 快照」）**不是任何单一时刻的快照**：25 个可比行数里，
+> 只有 **12** 个能在 `4e91532`（2026-08-31，「拆分 windows/audio 大模块」那次）精确复现，
+> 其余相对该提交偏差 **−36 ~ +100** 行（有早有晚）⇒ 页面上的数字是**跨多个时间点手工累计**的，
+> 「2026-09-09 快照」这一声明本身不成立（`2026-09-10` 的 `ee99ad5` 处吻合 **0/25**）。
+> 本次 24 处模块行数 + 3 处子文件行数 + 13 处内联行号一律按上述 as-of 实测重写。
 
 ## 窗口域
 
-### main.rs（477 行）— 入口与看门狗
+### main.rs（989 行）— 入口与看门狗
 
 - `install_panic_hook()`：panic 落盘 `[panic]` 日志 + MessageBox 再退出；payload 与 location 双提取
 - `wait_process_exit()`：OpenProcess + WaitForSingleObject 内核级等待，看门狗重启专用
-- `watchdog_self_restart()`（main.rs:102）：spawn 自身 `--autostart --watchdog-restart=<pid>` 后 exit(0)
+- `watchdog_self_restart()`（main.rs:268）：spawn 自身 `--autostart --watchdog-restart=<pid>` 后 exit(0)
 - setup 装配已拆为命名函数（纯搬移行为零变化）：`forward_second_instance`（单实例转发）/ `spawn_dev_open_settings`（调试自动开窗）/ `spawn_startup_update_check`（启动更新检测+Toast）/ `spawn_watchdog`（看门狗线程）/ `handle_window_event`（窗口事件）
 - 启动时序、命令注册表——详见 [02 §2](02-架构总览)
 - `#![warn(unused_imports, dead_code)]` 全局 lint，pre-commit 强制零警告
 
-### popup.rs（253 行）— 弹出面板生命周期
+### popup.rs（383 行）— 弹出面板生命周期
 
-- `cubic_bezier`（popup.rs:12）：Win11 风格缓动曲线的牛顿迭代求解器
+- `cubic_bezier`（popup.rs:20）：Win11 风格缓动曲线的牛顿迭代求解器
 - `compute_position`（popup.rs:48）：托盘坐标 → 目标位置（tray_y - POPUP_H - 15）与屏外起点
 - 三个入口 `toggle / open_popup / close_popup` 均有 ANIMATING 门禁；`close_popup` 额外 is_visible 防护使其可被失焦事件安全重复分发
-- `show()`（popup.rs:172）：**resume_webview → 屏外定位 → 置顶 → show → place_below_taskbar** 的固定顺序——顺序即不变式，勿重排（教训见 [07 §3](07-踩坑复盘-高频回归)）
+- `show()`（popup.rs:193）：**resume_webview → 屏外定位 → 置顶 → show → place_below_taskbar** 的固定顺序——顺序即不变式，勿重排（教训见 [07 §3](07-踩坑复盘-高频回归)）
 - `animate_close` 末尾 `suspend_webview`：渲染进程休眠既是内存优化也是 B 类假死根治的一半
 - `create()`：恒透明出生（`transparent(true)` 无条件）；圆角 DWMWA_WINDOW_CORNER_PREFERENCE=33
 
-### windows.rs（488 行）— 窗口定位/层级/通知基础设施
+### windows.rs（667 行）— 窗口定位/层级/通知基础设施
 
 | 区块 | 内容 |
 |------|------|
@@ -42,63 +49,63 @@
 - `set_webview_bg_color`：QI ICoreWebView2Controller2 vtable slot 16 SetDefaultBackgroundColor；`ensure_webview_bg_transparent` 带 4 次退避重试（恒透明架构关键）
 - `suspend/resume_webview`：走 `webview2-com-sys` 类型安全 API（`controller.CoreWebView2()` → `cast::<ICoreWebView2_3>()` → `TrySuspend` / `Resume`），**不再手抄 IID、不再手写 vtable 偏移**；前置 `SetIsVisible(false)` 是 `TrySuspend` 的硬性前置条件。完成回调 `try_suspend_cb` 仍是**手写的最小 COM 对象**，但已实现**真实引用计数 + 契约合规的 QI**。⭐ **引用计数约定**（2026-09-20 实测，WebView2 运行时 **137.0.3296.52**）：`create()` 置 1 归调用方；**成功路径运行时恰好 1×AddRef → Invoke → 1×Release**；**失败路径**（`IsVisible=TRUE` ⇒ 同步 `HRESULT_FROM_WIN32(ERROR_INVALID_STATE)`）运行时**零次引用操作** ⇒ 调用方**无论成败都只释放自己那一份**（`release_owned`），两条路径都恰好回收一次。⚠️ 旧实现（`add_ref` 恒返回 1 + `release` 无条件回收）只在「Release 恰好一次」时正确，而 WebView2 是 **Evergreen**（运行时自动更新）⇒ 那种写法不构成保证。**改这段代码前先读 `webview.rs` 的 `try_suspend_cb` 模块头注释。**
 
-### window_material.rs（309 行）— DWM 窗口材质
+### window_material.rs（305 行）— DWM 窗口材质
 
 - 三层降级：DWMWA_SYSTEMBACKDROP_TYPE(38) → DWMWA_MICA_EFFECT(1029) → SetWindowCompositionAttribute BlurBehind（未公开 API，LoadLibrary 动态解析）
 - `check_material_support` 用 RtlGetVersion 按 build 号判定（mica≥22000，acrylic≥17763）
 - `set_window_material`：恒透明架构运行时切换协议——先 emit `material-changed` 让前端铺 CSS，再延迟 120ms 摘 DWM 背景板且执行前复核配置防快速往返竞态
 
-### tray.rs（593 行）— 托盘与后台监听
+### tray.rs（999 行）— 托盘与后台监听
 
-- `setup_tray`（tray.rs:264）：自启状态同步 → 构建音频子菜单 → 主菜单 → TrayIconBuilder 接线
-- **菜单事件处理铁律实例**（tray.rs:246-247 注释）：show/volume/settings/about/audio_dev_ 分支全部 `std::thread::spawn` 移出事件线程
-- 左键点击（tray.rs:365-376）：spawn 内做坐标换算（**物理坐标 x/y 都要除缩放系数**，双臂匹配）+ toggle
+- `setup_tray`（tray.rs:436）：自启状态同步 → 构建音频子菜单 → 主菜单 → TrayIconBuilder 接线
+- **菜单事件处理铁律实例**（tray.rs:463-465 注释）：show/volume/settings/about/audio_dev_ 分支全部 `std::thread::spawn` 移出事件线程
+- 左键点击（tray.rs:556-589）：spawn 内做坐标换算（**物理坐标 x/y 都要除缩放系数**，双臂匹配）+ toggle
 - `start_device_watcher`：10s 轮询设备缓存，diff 变化才 spawn 更新 tooltip
-- `start_theme_watcher`（tray.rs:116）：RegNotifyChangeKeyValue + 事件等待，深浅色切换事件驱动刷新图标（四象限：深/浅 × devices/volume）
+- `start_theme_watcher`（tray.rs:307）：RegNotifyChangeKeyValue + 事件等待，深浅色切换事件驱动刷新图标（四象限：深/浅 × devices/volume）
 - `config-changed` / `tray-devices-changed` / `audio-devices-changed` 三个内部事件接线
 
-### state.rs（37 行）— 全局状态
+### state.rs（619 行）— 全局状态
 
 TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE 六个全局 + `lock_unpoisoned` 统一毒化恢复句式。
 
 ## 设备域
 
-### wmi_query.rs（339 行）— 设备查询管线主管道
+### wmi_query.rs（443 行）— 设备查询管线主管道
 
-- `query_devices(fresh_24g)`（wmi_query.rs:51）：完整管线见 [02 §3.1](02-架构总览)；WMI 复用主线程 COM（assume_initialized）
+- `query_devices(fresh)`（wmi_query.rs:61）：完整管线见 [02 §3.1](02-架构总览)；WMI 复用主线程 COM（assume_initialized）
 - PNPCLASS 白名单常量：AudioEndpoint/Bluetooth/HIDClass/Keyboard/MEDIA/Mouse/Monitor
 - `BT_STATUS_CONNECTED` 字符串常量供 WMI 构造与托盘判断共用，避免字面量散落
 - 正则编译缓存（OnceLock），避免每次查询重复编译
-- 列表构建后经 `fill_24g_battery` 从 wireless_24g 缓存填充接收器电量（恒启用，无开关；fresh_24g=true 强制现查）
+- 列表构建后经 `fill_24g_battery` 从 wireless_24g 缓存填充接收器电量（恒启用，无开关；fresh=true 强制现查）
 
-### bluetooth.rs（482 行）— 蓝牙连接管理
+### bluetooth.rs（955 行）— 蓝牙连接管理
 
-- `bt_action(name, action)`（bluetooth.rs:335）：连接/断开统一入口；纯 Rust 实现（曾为 C#/PowerShell 方案，1286b22 重写）
+- `bt_action(device_id, action, is_ble)`（bluetooth.rs:393）：连接/断开统一入口；纯 Rust 实现（曾为 C#/PowerShell 方案，1286b22 重写）
 - 蓝牙操作全局锁防并发干扰适配器状态；RAII 包装 HANDLE/COM 对象
 - `find_paired_bluetooth_devices`：WinRT DeviceInformation 枚举配对设备；BLE 设备经 GATT Battery Service 读电量
 - 电量双通道：BLE 走 GATT Battery Service（0x180F/0x2A19）；经典蓝牙（BTC）走 SetupDi 设备属性 `DEVPKEY_Device_BatteryLevel`（内联 FFI，`read_btc_battery_from_device_id`）。两通道按 `BtKind` 分派，SWR 缓存（成功 5 分钟 / 失败负缓存 60 秒）
 - `check_device_connection`：用 core_name 比较（勿用原始名直接比较，2e4185e 教训）
 
-### classify.rs（160 行）— 设备分类
+### classify.rs（179 行）— 设备分类
 
 `classify_device(name, pnp_class, pnp_id, caption)`：按 VID/PID 查 device_data 判定 2.4G 并路由类型（mouse/keyboard→输入，audio→音频，other→其他）。
 
-### dedup.rs（144 行）— 去重
+### dedup.rs（167 行）— 去重
 
 - `core_name(n)`：取括号内核心名并剥离蓝牙协议后缀（Hands-Free/Stereo/LE/Audio 等）。**注意与 tray::simplify_device_name 语义不同——本函数剥后缀返回 String，两者勿互换**（dedup.rs 头部注释显式警告）
 - `try_insert`：核心名 + 连接类型联合判重，cn_index 倒排索引加速
 
-### device_data.rs（294 行）— 2.4G 识别注册表
+### device_data.rs（295 行）— 2.4G 识别注册表
 
 识别注册表 = **驱动编译期内置身份**（Σ `BatteryDriver.identities()`）⊕ **用户自定义文件**（`data/wireless_24g_devices_user.json`，同键最高优先、mtime 热重载）。内置 `wireless_24g_devices.json` 已废除——驱动是其所收录设备的身份数据权威源，结构性消灭「驱动有/注册表无」的死行。合并逻辑为纯函数（单测直接验证优先级）；对外查询 API（is_wireless_24g/get_device_name/get_device_type）签名不变。
 
-### wireless_24g/（~1900 行）— 2.4G 接收器电量
+### wireless_24g/（2774 行）— 2.4G 接收器电量
 
 - 三层结构：`mod.rs` 对外入口 + TTL 缓存 / `hid_link.rs` hidapi Feature Report 传输层 / `drivers/` 协议族驱动目录 / `persist.rs` 成功电量落盘
 - 驱动拓展：`drivers/mod.rs` 定义 `BatteryDriver` trait（matches/read_battery/identities/device_name/display_override）与注册表 `DRIVERS`。**组织约定：品牌子目录 `drivers/<品牌>/`，内为 `<设备类型>.rs` 驱动文件**（如 razer/mouse.rs），品牌级共享协议原语放子目录 mod.rs；驱动经 `identities()` 声明设备身份供识别注册表消费——身份与协议参数同表单一登记点；新「品牌+类型」在顶层注册表追加一行即可
-- razer/mod.rs（199 行）：跨类型共享的协议原语（组包/CRC/回显校验/刻度换算）+ 品牌级参数词汇表 + 共用查询流程 read_battery_level()
-- razer/mouse.rs（249 行，64 个 PID）：Orochi/Atheris/Pro Click/Viper/DeathAdder/Basilisk/Naga/Cobra/Mamba/Lancehead 系列，参数照抄 razermouse_driver.c 两张开关表：txid 三代（0x1F/0x3F/0xFF）× 时序四档（400ms Atheris 类 / 60ms VIPER 族 / 31ms 新代 / 1ms 默认）；不对称特例如 Viper V3 Pro 有线 31ms·无线 60ms 已逐行注释
-- razer/keyboard.rs（173 行，12 个 PID）：BlackWidow V3/V4 Mini HyperSpeed、BlackWidow V3 Pro、BlackWidow V4 TKL HS、DeathStalker V2 Pro(TKL)，dev_type=keyboard；参数照抄 razerkbd_driver.c：txid 含键盘无线特有 0x9F，时序两档（600us→1ms / 4900us→5ms），接口索引差异由集合试探覆盖
+- razer/mod.rs（281 行）：跨类型共享的协议原语（组包/CRC/回显校验/刻度换算）+ 品牌级参数词汇表 + 共用查询流程 read_battery_level()
+- razer/mouse.rs（251 行，64 个 PID）：Orochi/Atheris/Pro Click/Viper/DeathAdder/Basilisk/Naga/Cobra/Mamba/Lancehead 系列，参数照抄 razermouse_driver.c 两张开关表：txid 三代（0x1F/0x3F/0xFF）× 时序四档（400ms Atheris 类 / 60ms VIPER 族 / 31ms 新代 / 1ms 默认）；不对称特例如 Viper V3 Pro 有线 31ms·无线 60ms 已逐行注释
+- razer/keyboard.rs（174 行，12 个 PID）：BlackWidow V3/V4 Mini HyperSpeed、BlackWidow V3 Pro、BlackWidow V4 TKL HS、DeathStalker V2 Pro(TKL)，dev_type=keyboard；参数照抄 razerkbd_driver.c：txid 含键盘无线特有 0x9F，时序两档（600us→1ms / 4900us→5ms），接口索引差异由集合试探覆盖
 - 验证状态：Orochi V2（0x0094）经实机标定（原始值 35↔实际 13%），其余为同族协议移植未逐一实测；查询失败日志附响应前 16 字节 hex 供社区凭 debug.log 远程定位；单测覆盖 CRC/报文布局/刻度换算/PID 去重/参考行防回归
 - HID 枚举排序「厂商集合(≥0xFF00) → 鼠标集合(0x0001/0x0002) → 其余」：Orochi V2 无厂商集合，控制报文由 MI_00 鼠标集合应答 Feature Report（真机实测）
 - 缓存策略：成功值 TTL 5 分钟 + 失败负缓存 60 秒，后台线程惰性刷新（`REFRESHING` 单飞防并发）；手动刷新走同步强制路径，复用同一互斥避免并发访问同一 HID 设备；成功值批量收尾落盘 `data/24g_battery_cache.json`（仅成功值、损坏自愈），进程重启以「已过期」种子载入——SWR 延伸至跨重启，首启即显上次电量（修复「已刷新」toast 早于电量显示）
@@ -122,13 +129,13 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 | Rust 参考实现 | OpenLogi（openlogi-hidpp/openlogi-hid 子 crate） |
 | 跨品牌方法论 | Rainbow132 抓包逆向指南 |
 
-### device.rs（48 行）— 数据模型
+### device.rs（26 行）— 数据模型
 
 `DevType` 枚举（Mouse/Keyboard/Audio/Display/Battery/Input/Other 等）与 `Device` 结构（name/status/battery/is_bluetooth/dt 等）。
 
 ## 音频域
 
-### audio.rs（443 行）— Core Audio 设备枚举/音量/会话 API
+### audio.rs（603 行）— Core Audio 设备枚举/音量/会话 API
 
 - 数据结构：`AudioDevice` / `AudioSession`（含 pid、Arc<str> 图标 data URL）/ `VolumeChangeEvent` / `SessionDeviceNames`
 - `with_enumerator`：IMMDeviceEnumerator RAII 获取模板
@@ -137,20 +144,20 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 - `resolve_session_device_names`：策略↔枚举桥接——查询各 pid 的覆盖设备名（调用 audio_policy::get_session_device 后映射到系统友好名）
 - 快捷键动作：adjust_default_volume_up/down/toggle_default_mute 经 keybd_event 发 VK_VOLUME_* 虚拟键（借系统原生行为）
 
-### audio_policy.rs（281 行）— 音频策略接口（自 audio.rs 拆出）
+### audio_policy.rs（293 行）— 音频策略接口（自 audio.rs 拆出）
 
 - `set_default_device`/`set_default_device_raw`：**IPolicyConfig 未公开接口 vtable slot 13**（SetDefaultEndpoint），CoCreateInstance 手调，三 role 循环设置
 - 应用级设备切换 `set_session_device`/`get_session_device`：SetPersistedDefaultAudioEndpoint/GetPersistedDefaultAudioEndpoint 未公开接口。deviceId 必须打包为设备接口路径 `\?\SWD#MMDEVAPI#<id>#<后缀>`——裸 id 会得到 0x80070057 静默失败（052d113 根因，详见 [07 §6](07-踩坑复盘-高频回归)）
 - `CLSID_POLICY_CONFIG` / `IID_IUNKNOWN` 常量归一于此，经 audio.rs pub(crate) use 重导出供 audio_spatial 复用
 
-### audio_notify.rs（487 行）— 音频事件推送
+### audio_notify.rs（705 行）— 音频事件推送
 
-- `init_audio_notify`（audio_notify.rs:356）：专职 STA 线程 = COM 初始化 + 注册隐藏消息窗口 `AudioNotifyMsgWindow` + 消息泵；monitor 以 Box::leak 挂在 GWLP_USERDATA
+- `init_audio_notify`（audio_notify.rs:486）：专职 STA 线程 = COM 初始化 + 注册隐藏消息窗口 `AudioNotifyMsgWindow` + 消息泵；monitor 以 Box::leak 挂在 GWLP_USERDATA
 - AudioMonitor：设备级 IAudioEndpointVolumeCallback + 会话级 IAudioSessionEvents 双回调；`sync_callbacks` 对账式注册（增删会话补齐）
 - SetTimer 每 3s 重同步会话列表（兜底漏报的变化）
 - 变化统一 emit `volume-changed`（携带 session_id/device_id 区分）
 
-### audio_spatial.rs（481 行）— 空间音效
+### audio_spatial.rs（493 行）— 空间音效
 
 - 自 audio.rs 拆分（71d5317）：CPolicyConfigClient 未公开扩展接口
 - 槽位偏移经 **PDB 符号推导 + 运行时布局双重验证**；PolicySpatialClient RAII 封装
@@ -158,36 +165,36 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 
 ## 支撑域
 
-### config.rs（371 行）— 配置单例
+### config.rs（1578 行）— 配置单例
 
-- `Config` 结构约 30 字段（完整字段清单见 config.rs:56-115），serde 序列化 JSON 存 exe 同目录
+- `Config` 结构约 30 字段（完整字段清单见 config.rs:62-165），serde 序列化 JSON 存 exe 同目录
 - `with_config / with_config_mut` 闭包式访问；`with_config_mut` 内含脏检查（序列化内容与上次比对，未变化跳过写盘）+ 原子写入（先写临时文件再 rename 替换）
 - `log_once` 防日志刷屏
 - `LogRetention` 枚举控制日志保留策略
 
-### process.rs（353 行）— 进程级基础工具集
+### process.rs（1036 行）— 进程级基础工具集
 
 模块名沿用历史。内容：`append_log` 日志子系统（exe 同目录 `logs/` 子目录，按天轮转 `debug_{YYYYMMDD}.log`，once 模式写 `debug_once_{pid}.log`，GetLocalTime 本地时间戳）、`clean_old_logs` 按保留天数清理（跳过当前活动文件）、`to_wide` 宽字符转换、`load_library`/`get_proc_address`（kernel32 LoadLibraryA/GetProcAddress 封装，audio_policy/xinput 共用）、`shell_open` 及各类系统面板打开器（声音控制面板四页/设置页 ms-settings 跳转/sndvol）。约三分之二模块依赖它，新增跨模块基础工具优先落此处。
 
-### commands.rs（555 行）— Tauri 命令薄封装层
+### commands.rs（928 行）— Tauri 命令薄封装层
 
-~40 个 #[tauri::command]，职责限于：参数校验 → 调用域模块 → 写配置 → emit 相应事件。值得注意的实现：
+48 个 #[tauri::command]，职责限于：参数校验 → 调用域模块 → 写配置 → emit 相应事件。值得注意的实现：
 
 - `update_config`：整包替换并广播 config-changed
 - `set_hotkey_config / set_device_shortcut / remove_device_shortcut`：写配置后调 shortcut 域同步注册
-- 阻塞操作在 tokio blocking 线程执行（commands.rs:17 辅助函数）
+- 阻塞操作在 tokio blocking 线程执行（commands.rs:36 辅助函数）
 
-### shortcut.rs（188 行）— 全局快捷键
+### shortcut.rs（514 行）— 全局快捷键
 
 tauri_plugin_global_shortcut 封装：启动注册、`sync_device_shortcuts` 配置变更后增量重注册、录制期间 `SHORTCUT_RECORDING` 门禁（防止录制中触发已有快捷键）、触发后 emit `shortcut-recorded` 或直接执行动作。
 
-### update.rs（317 行）— 更新检测
+### update.rs（547 行）— 更新检测
 
 - `winhttp_get`：手写 WinHTTPS GET（session/connect/request/close 四段式，中文错误分类提示）
 - GitHub Releases API 拉取 → 过滤 draft/prerelease（含测试版开关）→ 版本号比较（正确处理预发布号语义）
 - `LAST_STATUS` 全局缓存最近一次检查结果（成功与失败均存），供关于页 infobar 持久展示与 `get_update_status` 命令读取
 - `check_and_store`：spawn_blocking 包裹 + 任务级失败不覆盖旧状态的区分逻辑
 
-### app_icon.rs（467 行）— 应用图标服务
+### app_icon.rs（604 行）— 应用图标服务
 
 `get_process_name_by_pid`（exe 版本信息 FileDescription 优先）/ `get_app_icon_by_pid`：进程图标提取 → PNG 编码 → data URL → LRU 缓存（Arc<str> 共享，免克隆）。exe 路径查询双路径：`query_exe_path_by_openprocess`（低权限 OpenProcess + 长路径安全，PROCESS_QUERY_LIMITED_INFORMATION）为主，PPL 等受保护进程降级走 `query_exe_path_by_nt`（NtQuerySystemInformation SystemProcessIdInformation，纯内核查询无需打开句柄）。NT 返回的 `\Device\HarddiskVolumeN\...` 设备路径经 `normalize_image_path` 枚举本机盘符（GetLogicalDriveStringsW + QueryDosDeviceW）转回 Win32 路径。
