@@ -1,8 +1,19 @@
 # 03 · Rust 后端模块详解
 
-27 个模块按域分组。行数为 2026-09-20 快照（as-of 主仓 `8a42d8d`），随演进变化。
+30 个模块按域分组。
 
-> **行数 as-of 主仓 `8a42d8d`（2026-09-20）**，本次全量重 derive。
+> ⚠️ **本页有两批行数口径，勿混用**：
+> - 旧批次 as-of 主仓 `8a42d8d`（2026-09-20），下文 24 个模块的**行数与内联行号仍是该快照**。
+>   按 Wiki 规范「重构导致的行号漂移 → 惰性处理」，本次**不追改**，检索以符号名为准。
+> - **新增批次 as-of 主仓 `ccdc445`（2026-09-26）**：补录 6 个此前漏记的模块
+>   （`taskbar_widget` / `device_identity` / `battery_notify` / `bt_ble` / `toast` / `xinput`），
+>   它们的行数是该快照的实测值。
+>
+> 漏记的代价是真实的：任务栏信息窗（`taskbar_widget.rs`）与物理设备身份（`device_identity.rs`）
+> 曾长期在本页**完全不存在**，两者的详解分别见 [15-任务栏内嵌与自绘](15-任务栏内嵌与自绘) 与
+> [16-物理设备身份](16-物理设备身份)。
+
+> **行数 as-of 主仓 `8a42d8d`（2026-09-20）**，该批次全量重 derive。
 > ⚠️ 旧值（页面自称「2026-09-09 快照」）**不是任何单一时刻的快照**：25 个可比行数里，
 > 只有 **12** 个能在 `4e91532`（2026-08-31，「拆分 windows/audio 大模块」那次）精确复现，
 > 其余相对该提交偏差 **−36 ~ +100** 行（有早有晚）⇒ 页面上的数字是**跨多个时间点手工累计**的，
@@ -68,6 +79,23 @@
 
 TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE 六个全局 + `lock_unpoisoned` 统一毒化恢复句式。
 
+> ⭐ **锁序的单一来源在本文件的模块文档**（文件头），不在 Wiki：全局锁的层级、
+> 允许的嵌套边白名单（当前仅 3 条）、禁止的反向边、自查命令全在那里。
+> 详见 [13-架构决策与纪律](13-架构决策与纪律)。
+
+### taskbar_widget.rs（4009 行）— 任务栏内嵌信息窗 ⭐ 本仓最大模块
+
+- 把设备状态窗**嵌入 Windows 任务栏内部**（popup → 改样式 → `SetParent` → 预乘 32bpp DIB
+  自绘 + `UpdateLayeredWindow`），非顶层覆盖窗。
+- ⚠️ **本页只给定位**；平台硬约束（可见四条件、`supportedOS`、Z 序、命中测试、两条 DPI 口径）、
+  验收方法论与已退役的避让方案，**全部见 [15-任务栏内嵌与自绘](15-任务栏内嵌与自绘)**。
+- 消费方是 [16-物理设备身份](16-物理设备身份) 提供的 `PhysicalDevice` 聚合。
+
+### toast.rs（122 行）— 系统通知
+
+Windows 通知气泡的轻量封装，供「位置不可用」类需要用户知晓的状态使用。
+⚠️ `app.listen` 回调线程纪律对它的调用方同样适用（见 AGENTS.md）。
+
 ## 设备域
 
 ### wmi_query.rs（443 行）— 设备查询管线主管道
@@ -96,10 +124,28 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 - `try_insert`：核心名 + 连接类型联合判重，cn_index 倒排索引加速
 
 ### device_data.rs（295 行）— 2.4G 识别注册表
-
 识别注册表 = **驱动编译期内置身份**（Σ `BatteryDriver.identities()`）⊕ **用户自定义文件**（`data/wireless_24g_devices_user.json`，同键最高优先、mtime 热重载）。内置 `wireless_24g_devices.json` 已废除——驱动是其所收录设备的身份数据权威源，结构性消灭「驱动有/注册表无」的死行。合并逻辑为纯函数（单测直接验证优先级）；对外查询 API（is_wireless_24g/get_device_name/get_device_type）签名不变。
 
-### wireless_24g/（2774 行）— 2.4G 接收器电量
+### device_identity.rs（2748 行）— 物理设备身份（ContainerId）⭐
+
+- 引入 `DeviceKey`（`Container` / `Instance` / `Name` 三级降级链）+ `PhysicalDevice` 聚合，
+  把音频端点、PnP 设备、蓝牙三条采集路径**收敛到同一个 `resolve()`**，按容器分组。
+- ⚠️ **本页只给定位**；平台实测（容器 GUID 版本位 = 派生方式、占位容器黑名单、
+  `BaseContainers` 反向索引、hidapi 路径映射、`CM_Get_Device_ID_ListW` 的三种静默失败）、
+  身份键的三条铁律与「重命名 vs 身份键」，**全部见 [16-物理设备身份](16-物理设备身份)**。
+
+### bt_ble.rs（286 行）— BLE GATT 电量读取引出
+
+从 `bluetooth.rs` 拆出的 BLE GATT Battery Service（0x180F/0x2A19）访问层。
+⚠️ 与 `BT_LOCK → BLE_CONN` 是**锁序白名单里仅有的 3 条嵌套边之一**（见 `state.rs` 模块文档）。
+
+### xinput.rs（165 行）— XInput 手柄路径
+
+经典 `XInput*` 只按槽位（0..3）寻址，**不暴露设备路径或任何稳定身份** ⇒
+接两个同型号手柄时电量必然同值。⚠️ 这是 **API 能力边界，非漏传参数**——
+遇到「同型号两台手柄电量相同」时先确认这一点，别去翻驱动参数。
+
+### wireless_24g/（2774 行 / 15 文件，as-of `8a42d8d`；`ccdc445` 时为 3135 行）— 2.4G 接收器电量
 
 - 三层结构：`mod.rs` 对外入口 + TTL 缓存 / `hid_link.rs` hidapi Feature Report 传输层 / `drivers/` 协议族驱动目录 / `persist.rs` 成功电量落盘
 - 驱动拓展：`drivers/mod.rs` 定义 `BatteryDriver` trait（matches/read_battery/identities/device_name/display_override）与注册表 `DRIVERS`。**组织约定：品牌子目录 `drivers/<品牌>/`，内为 `<设备类型>.rs` 驱动文件**（如 razer/mouse.rs），品牌级共享协议原语放子目录 mod.rs；驱动经 `identities()` 声明设备身份供识别注册表消费——身份与协议参数同表单一登记点；新「品牌+类型」在顶层注册表追加一行即可
@@ -164,6 +210,10 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 - 写入策略（8e3982e/4a2bc8b 迭代产物）：布局自检从硬闸门降级为日志；读回校验带 200ms 延迟重试；读取失败走降级写入路径（fmt=null 直写 + 尽力读回）；仅接口缺失才提示跳转系统设置
 
 ## 支撑域
+
+### battery_notify.rs（720 行）— 电池/设备状态通知
+
+低电量提醒、充电状态等系统通知的判定与去重。与 `audio_notify.rs` 同构的「事件 → 通知」管道。
 
 ### config.rs（1578 行）— 配置单例
 
