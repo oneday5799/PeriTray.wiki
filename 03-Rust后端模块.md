@@ -83,13 +83,23 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 > 允许的嵌套边白名单（当前仅 3 条）、禁止的反向边、自查命令全在那里。
 > 详见 [13-架构决策与纪律](13-架构决策与纪律)。
 
-### taskbar_widget.rs（4009 行）— 任务栏内嵌信息窗 ⭐ 本仓最大模块
+### taskbar_widget.rs（5110 行）— 任务栏内嵌信息窗 ⭐ 本仓最大模块
 
 - 把设备状态窗**嵌入 Windows 任务栏内部**（popup → 改样式 → `SetParent` → 预乘 32bpp DIB
   自绘 + `UpdateLayeredWindow`），非顶层覆盖窗。
+- 含拖拽定位、Z 序幂等重申、50ms 光标轮询驱动的 hover、`WM_MOUSEWHEEL` 滚轮调音量
+  （触发区复用 tooltip 的 `item_rects`；写音量在**单后台线程 + 通道**里串行做，
+  写完**乐观更新快照并立即重绘**，不等下一轮 WMI 枚举）。
 - ⚠️ **本页只给定位**；平台硬约束（可见四条件、`supportedOS`、Z 序、命中测试、两条 DPI 口径）、
   验收方法论与已退役的避让方案，**全部见 [15-任务栏内嵌与自绘](15-任务栏内嵌与自绘)**。
 - 消费方是 [16-物理设备身份](16-物理设备身份) 提供的 `PhysicalDevice` 聚合。
+
+### taskbar_tooltip.rs（1476 行）— 任务栏 hover 提示窗 ⭐
+
+- 每设备独立 hover 提示的**自绘分层窗**（不走 Windows 原生 tooltip）。
+- ⚠️ 提示窗的**矩形来源必须与 widget 绘制同源**（`item_rect_on_screen` 走同一份
+  `LAST_ITEM_RECTS`）；另算一份就是第二个布局来源，**分叉后不报错、只是挂错设备**。
+- 平台约束与验收口径同 [15 章](15-任务栏内嵌与自绘)。
 
 ### toast.rs（122 行）— 系统通知
 
@@ -126,7 +136,7 @@ Windows 通知气泡的轻量封装，供「位置不可用」类需要用户知
 ### device_data.rs（295 行）— 2.4G 识别注册表
 识别注册表 = **驱动编译期内置身份**（Σ `BatteryDriver.identities()`）⊕ **用户自定义文件**（`data/wireless_24g_devices_user.json`，同键最高优先、mtime 热重载）。内置 `wireless_24g_devices.json` 已废除——驱动是其所收录设备的身份数据权威源，结构性消灭「驱动有/注册表无」的死行。合并逻辑为纯函数（单测直接验证优先级）；对外查询 API（is_wireless_24g/get_device_name/get_device_type）签名不变。
 
-### device_identity.rs（2748 行）— 物理设备身份（ContainerId）⭐
+### device_identity.rs（2792 行）— 物理设备身份（ContainerId）⭐
 
 - 引入 `DeviceKey`（`Container` / `Instance` / `Name` 三级降级链）+ `PhysicalDevice` 聚合，
   把音频端点、PnP 设备、蓝牙三条采集路径**收敛到同一个 `resolve()`**，按容器分组。
@@ -215,9 +225,9 @@ Windows 通知气泡的轻量封装，供「位置不可用」类需要用户知
 
 低电量提醒、充电状态等系统通知的判定与去重。与 `audio_notify.rs` 同构的「事件 → 通知」管道。
 
-### config.rs（1578 行）— 配置单例
+### config.rs（2906 行）— 配置单例
 
-- `Config` 结构约 30 字段（完整字段清单见 config.rs:62-165），serde 序列化 JSON 存 exe 同目录
+- `Config` 结构 **48 字段**（`config.rs:189-353`；⚠️ 行号随重构漂移，**以符号名 `Config` 检索为准**），serde 序列化 TOML 存 `process::writable_root()` 下（MSIX 下安装目录只读，见 AGENTS.md 持久化路径纪律）
 - `with_config / with_config_mut` 闭包式访问；`with_config_mut` 内含脏检查（序列化内容与上次比对，未变化跳过写盘）+ 原子写入（先写临时文件再 rename 替换）
 - `log_once` 防日志刷屏
 - `LogRetention` 枚举控制日志保留策略
@@ -226,7 +236,7 @@ Windows 通知气泡的轻量封装，供「位置不可用」类需要用户知
 
 模块名沿用历史。内容：`append_log` 日志子系统（exe 同目录 `logs/` 子目录，按天轮转 `debug_{YYYYMMDD}.log`，once 模式写 `debug_once_{pid}.log`，GetLocalTime 本地时间戳）、`clean_old_logs` 按保留天数清理（跳过当前活动文件）、`to_wide` 宽字符转换、`load_library`/`get_proc_address`（kernel32 LoadLibraryA/GetProcAddress 封装，audio_policy/xinput 共用）、`shell_open` 及各类系统面板打开器（声音控制面板四页/设置页 ms-settings 跳转/sndvol）。约三分之二模块依赖它，新增跨模块基础工具优先落此处。
 
-### commands.rs（928 行）— Tauri 命令薄封装层
+### commands.rs（1737 行）— Tauri 命令薄封装层
 
 46 个 #[tauri::command]，职责限于：参数校验 → 调用域模块 → 写配置 → emit 相应事件。值得注意的实现：
 
