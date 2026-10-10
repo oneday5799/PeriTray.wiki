@@ -114,10 +114,24 @@ TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE �
 - 平台约束、封面与三键的布局口径、`windows` crate 0.62 的 SMTC 坑 ⇒
   **见 [15 章 §8.6](15-任务栏内嵌与自绘)**。
 
+### taskbar_layout.rs（633 行）— 任务栏占用区探针（「自动」位置）
+
+- 给 `taskbar_position = "auto"` 供数据：问 **UI Automation** 要交互元素的
+  **包围盒**（开始 / 已固定应用 / 运行中任务按钮 / 托盘 / 时钟），再求一个放得下
+  窗口的真实空隙。⛔ 与已退役的「逐列扫像素找空白段」**不是同一件事**
+  ⇒ 判据、两个必踩的坑与真机验收全部见 [15 章 §8.6.11](15-任务栏内嵌与自绘)。
+- ⛔ **只在后台线程跑 + 结果缓存**：UIA 是跨进程调用，提供方卡死时不会自己返回
+  ⇒ 主线程只做一次纯内存读，读不到就退回整条任务栏（= 今天的行为）。
+- ⛔ **任何不确定都退回**：探针失败 / 超时 / 元素数为 0 / 枚举被截断（>512）
+  ⇒ `reliable = false`。依据：UIA 返回 0 个元素**不能**证明任务栏是空的。
+- ⛔ **两个必踩的坑**（本机实测：不处理就**永远不生效**）：① UIA 会连**容器**
+  一起返回（实测抓到 `789..2124`、`2085..2560`）⇒ 必须做「只留最内层」过滤；
+  ② widget 自己是任务栏的**子窗口** ⇒ 必须按 pid 排除，否则窗口会躲自己。
+
 ### media_activate.rs（274 行）— 点封面激活对应应用
 
 - 把 SMTC 会话的 **AUMID** 翻译成「前台窗口」：**三段递进**（可见窗口 →
-  按 exe 拉起 → `shell:AppsFolder`），详见 [15 章 §8.6.9](15-任务栏内嵌与自绘)。
+  按 exe 拉起 → `shell:AppsFolder`），详见 [15 章 §8.6.10](15-任务栏内嵌与自绘)。
 - ⛔ 全程只做 Win32 快调用，**不做 COM 枚举、不持锁** —— 它跑在**窗口线程的点击
   路径**上，一次音频会话枚举（实测百毫秒级）就会让 widget 卡顿 ⇒ pid 由音乐
   后台线程预先算好放进快照。
@@ -203,7 +217,7 @@ Windows 通知气泡的轻量封装，供「位置不可用」类需要用户知
 |------|----------|
 | 罗技新设备电量路径 | Solaar `docs/devices/` 实机 dump + `hidpp20.py battery_functions` |
 | 罗技协议行为/错误码 | Solaar `base.py/hidpp20.py`；logiops 作 C++ 对照实现 |
-| Windows 收发坑 | Mouser `_parse` report-ID 自适应、Solaar `hidapi_impl.py` 平台注释 |
+| Windows 收发坑 | Mouser `_parse` report-ID 自动、Solaar `hidapi_impl.py` 平台注释 |
 | 罗技 PID 型号库 | libratbag `data/` 设备定义 |
 | Rust 参考实现 | OpenLogi（openlogi-hidpp/openlogi-hid 子 crate） |
 | 跨品牌方法论 | Rainbow132 抓包逆向指南 |
