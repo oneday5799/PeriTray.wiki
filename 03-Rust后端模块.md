@@ -161,6 +161,15 @@ Windows 通知气泡的轻量封装，供「位置不可用」类需要用户知
 - 电量双通道：BLE 走 GATT Battery Service（0x180F/0x2A19）；经典蓝牙（BTC）走 SetupDi 设备属性 `DEVPKEY_Device_BatteryLevel`（内联 FFI，`read_btc_battery_from_device_id`）。两通道按 `BtKind` 分派，SWR 缓存（成功 5 分钟 / 失败负缓存 60 秒）
 - `check_device_connection`：用 core_name 比较（勿用原始名直接比较，2e4185e 教训）
 
+### a2dp_sink.rs（1169 行）— 蓝牙音频接收（A2DP Sink）
+
+- WinRT `AudioPlaybackConnection`（Win10 2004+）把本机变为蓝牙音箱。单控制器线程（MTA）+ 单连接模型：进程内至多一条连接对象（其 `Start` 注册模块级 TraceLogging provider，二次注册直接 `__fastfail`，出处 AudioPlaybackConnector 实测），换设备先释放
+- 连接对象复用纪律（BlueAudioSink 实测，违反形成 2~8s 一次的「拆-建」循环）：OpenAsync 非 Success / 稳定观察未达 Opened ⇒ **复用**退避重试；OpenAsync 超时被 Cancel、武装失败、StateChanged=Closed ⇒ 对象污染，重试必须重建
+- 武装（StartAsync）仅首次创建时执行一次，重试不重复武装（避免与手机侧协商互相打断）；退避 [2,4,8,16,30]s、最多 3 次自动重试，超限转待机把发起权交还手机（不死循环重连）
+- arm/open/稳定观察等待以 100ms 步进轮询辅助结果、间隙查打断：`Disconnect` 即时生效落 Idle 并拆连接；其余消息暂存 `pending_msgs` 由主循环按原序回灌（连接中换设备不丢请求），已打断时积压请求一并作废（用户最后动作优先）
+- 链路判活走 SetupDi 枚举 A2DP SNK 捕获端点接口类（{E6327CAD-DCEC-4949-AE8A-991E976A79D2}，仅回报激活中的端点，出处 AudioPlaybackConnector）；端点实例 id 含 `BTHENUM\DEV_<MAC>` 即 LinkReady。快照带 `device_mac`（12 位十六进制小写，两种 BTHENUM id 形态按序提取）供前端免缓存匹配
+- 支持性探测在 `init()` 主线程同步完成（`supported()` 判定方——控制器异步探测会让启动约 1s 内的连接请求误报「不支持」）；命令只投递 `A2DP_TX` 通道，同步零阻塞
+
 ### classify.rs（179 行）— 设备分类
 
 `classify_device(name, pnp_class, pnp_id, caption)`：按 VID/PID 查 device_data 判定 2.4G 并路由类型（mouse/keyboard→输入，audio→音频，other→其他）。
