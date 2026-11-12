@@ -169,6 +169,8 @@ Windows 通知气泡的轻量封装，供「位置不可用」类需要用户知
 - arm/open/稳定观察等待以 100ms 步进轮询辅助结果、间隙查打断：`Disconnect` 即时生效落 Idle 并拆连接；其余消息暂存 `pending_msgs` 由主循环按原序回灌（连接中换设备不丢请求），已打断时积压请求一并作废（用户最后动作优先）
 - 链路判活走 SetupDi 枚举 A2DP SNK 捕获端点接口类（{E6327CAD-DCEC-4949-AE8A-991E976A79D2}，仅回报激活中的端点，出处 AudioPlaybackConnector）；端点实例 id 含 `BTHENUM\DEV_<MAC>` 即 LinkReady。快照带 `device_mac`（12 位十六进制小写，两种 BTHENUM id 形态按序提取）供前端免缓存匹配
 - 支持性探测在 `init()` 主线程同步完成（`supported()` 判定方——控制器异步探测会让启动约 1s 内的连接请求误报「不支持」）；命令只投递 `A2DP_TX` 通道，同步零阻塞
+- **音量能力边界**（Xiaomi 17 真机实测 2026-11-13 + 四源核对）：**手机音量归手机所有，PC 既显示不到也反向控制不到**。依据：① `AudioPlaybackConnection` 官方 API 面无任何音量成员（仅 DeviceId/State/Open/Start/TryCreateFromId/StateChanged/Close）；② 微软官方答疑（Learn Answers 3870891）只讨论手机→电脑方向，开关在手机开发者选项「停用绝对音量」；③ 第三方自研栈 btframework 的同类产品只做本地音量、全文不提 AVRCP；④ AVRCP 规范的 TG→CT VolumeChanged 通知 spec 上存在但无实现走通。⚠️ 防再误判：把「AVRCP 标准行为」当默认实现——**协议规范存在 ≠ Windows 实现了它**，能力结论必须实测
+- **本机控制面 = 渲染侧转发会话**：Windows 收到手机音频后在默认渲染端点建转发会话（音量页应用音量卡片可见，显示名形如「麦克风（<蓝牙名> A2DP SNK）」），滑块控制**本机播出响度**——这就是产品上唯一有意义的音量旋钮。任务栏已接入同一份会话：钉住的手机条目音量与滚轮都调它（匹配判据唯一实现点 `device_identity::relay_session_matches`，两条取数路径同一守卫，失败降级不拖垮取数；判据全文见 15 §8.5.3d）。音量页「输入设备」列表枚举的是 `DEVICE_STATE_ACTIVE` 捕获端点，A2DP SNK 端点有流才激活、实测未出现在该列表（设备到达通知已装，刷新链路是否传导到输入列表待复测）
 
 ### classify.rs（179 行）— 设备分类
 
