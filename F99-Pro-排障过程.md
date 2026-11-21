@@ -57,9 +57,9 @@
 
 | API | Windows 函数 | 端点 | F99 Pro |
 |-----|-------------|------|---------|
-| `write()` | `WriteFile` | 中断 OUT | ✅ OpenRGB 验证可行 |
-| `send_output_report()` | `HidD_SetOutputReport` | 控制端点 SET_REPORT | ❌ 固件不响应 |
-| `send_feature_report()` | `HidD_SetFeature` | 控制端点 | ❌ 描述符未定义 |
+| `write()` | `WriteFile` | 中断 OUT | ✓ OpenRGB 验证可行 |
+| `send_output_report()` | `HidD_SetOutputReport` | 控制端点 SET_REPORT | ✗ 固件不响应 |
+| `send_feature_report()` | `HidD_SetFeature` | 控制端点 | ✗ 描述符未定义 |
 
 **假设**：`kbdclass` 只锁**键盘集合**（Usage Page `0x01`/`0x06`）的中断 OUT 端点。**vendor 集合**（Usage Page `0xFF02`）的中断 OUT 端点**未被锁定**，`write()` = `WriteFile` 可以自由写入。
 

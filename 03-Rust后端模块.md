@@ -2,7 +2,7 @@
 
 30 个模块按域分组。
 
-> ⚠️ **本页有两批行数口径，勿混用**：
+> ⚠ **本页有两批行数口径，勿混用**：
 > - 旧批次 as-of 主仓 `8a42d8d`（2026-09-20），下文 24 个模块的**行数与内联行号仍是该快照**。
 >   按 Wiki 规范「重构导致的行号漂移 → 惰性处理」，本次**不追改**，检索以符号名为准。
 > - **新增批次 as-of 主仓 `ccdc445`（2026-09-26）**：补录 6 个此前漏记的模块
@@ -14,7 +14,7 @@
 > [16-物理设备身份](16-物理设备身份)。
 
 > **行数 as-of 主仓 `8a42d8d`（2026-09-20）**，该批次全量重 derive。
-> ⚠️ 旧值（页面自称「2026-09-09 快照」）**不是任何单一时刻的快照**：25 个可比行数里，
+> ⚠ 旧值（页面自称「2026-09-09 快照」）**不是任何单一时刻的快照**：25 个可比行数里，
 > 只有 **12** 个能在 `4e91532`（2026-08-31，「拆分 windows/audio 大模块」那次）精确复现，
 > 其余相对该提交偏差 **−36 ~ +100** 行（有早有晚）⇒ 页面上的数字是**跨多个时间点手工累计**的，
 > 「2026-09-09 快照」这一声明本身不成立（`2026-09-10` 的 `ee99ad5` 处吻合 **0/25**）。
@@ -58,7 +58,7 @@
 ### webview.rs（433 行）— WebView2 底层 COM 控制
 
 - `set_webview_bg_color`：QI ICoreWebView2Controller2 vtable slot 16 SetDefaultBackgroundColor；`ensure_webview_bg_transparent` 带 4 次退避重试（恒透明架构关键）
-- `suspend/resume_webview`：走 `webview2-com-sys` 类型安全 API（`controller.CoreWebView2()` → `cast::<ICoreWebView2_3>()` → `TrySuspend` / `Resume`），**不再手抄 IID、不再手写 vtable 偏移**；前置 `SetIsVisible(false)` 是 `TrySuspend` 的硬性前置条件。完成回调 `try_suspend_cb` 仍是**手写的最小 COM 对象**，但已实现**真实引用计数 + 契约合规的 QI**。⭐ **引用计数约定**（2026-09-20 实测，WebView2 运行时 **137.0.3296.52**）：`create()` 置 1 归调用方；**成功路径运行时恰好 1×AddRef → Invoke → 1×Release**；**失败路径**（`IsVisible=TRUE` ⇒ 同步 `HRESULT_FROM_WIN32(ERROR_INVALID_STATE)`）运行时**零次引用操作** ⇒ 调用方**无论成败都只释放自己那一份**（`release_owned`），两条路径都恰好回收一次。⚠️ 旧实现（`add_ref` 恒返回 1 + `release` 无条件回收）只在「Release 恰好一次」时正确，而 WebView2 是 **Evergreen**（运行时自动更新）⇒ 那种写法不构成保证。**改这段代码前先读 `webview.rs` 的 `try_suspend_cb` 模块头注释。**
+- `suspend/resume_webview`：走 `webview2-com-sys` 类型安全 API（`controller.CoreWebView2()` → `cast::<ICoreWebView2_3>()` → `TrySuspend` / `Resume`），**不再手抄 IID、不再手写 vtable 偏移**；前置 `SetIsVisible(false)` 是 `TrySuspend` 的硬性前置条件。完成回调 `try_suspend_cb` 仍是**手写的最小 COM 对象**，但已实现**真实引用计数 + 契约合规的 QI**。✓ **引用计数约定**（2026-09-20 实测，WebView2 运行时 **137.0.3296.52**）：`create()` 置 1 归调用方；**成功路径运行时恰好 1×AddRef → Invoke → 1×Release**；**失败路径**（`IsVisible=TRUE` ⇒ 同步 `HRESULT_FROM_WIN32(ERROR_INVALID_STATE)`）运行时**零次引用操作** ⇒ 调用方**无论成败都只释放自己那一份**（`release_owned`），两条路径都恰好回收一次。⚠ 旧实现（`add_ref` 恒返回 1 + `release` 无条件回收）只在「Release 恰好一次」时正确，而 WebView2 是 **Evergreen**（运行时自动更新）⇒ 那种写法不构成保证。**改这段代码前先读 `webview.rs` 的 `try_suspend_cb` 模块头注释。**
 
 ### window_material.rs（305 行）— DWM 窗口材质
 
@@ -79,69 +79,69 @@
 
 TRAY_POS / POPUP_POS / ANIMATING / AUTO_START / AUTO_MENU_ITEM / DEVICES_CACHE 六个全局 + `lock_unpoisoned` 统一毒化恢复句式。
 
-> ⭐ **锁序的单一来源在本文件的模块文档**（文件头），不在 Wiki：全局锁的层级、
+> ✓ **锁序的单一来源在本文件的模块文档**（文件头），不在 Wiki：全局锁的层级、
 > 允许的嵌套边白名单（当前仅 3 条）、禁止的反向边、自查命令全在那里。
 > 详见 [13-架构决策与纪律](13-架构决策与纪律)。
 
-### taskbar_widget.rs（9369 行）— 任务栏内嵌信息窗 ⭐ 本仓最大模块
+### taskbar_widget.rs（9369 行）— 任务栏内嵌信息窗 ✓ 本仓最大模块
 
 - 把设备状态窗**嵌入 Windows 任务栏内部**（popup → 改样式 → `SetParent` → 预乘 32bpp DIB
   自绘 + `UpdateLayeredWindow`），非顶层覆盖窗。
 - 含拖拽定位、Z 序幂等重申、50ms 光标轮询驱动的 hover、`WM_MOUSEWHEEL` 滚轮调音量
   （触发区复用 tooltip 的 `item_rects`；写音量在**单后台线程 + 通道**里串行做，
   写完**乐观更新快照并立即重绘**，不等下一轮 WMI 枚举）。
-- ⚠️ **本页只给定位**；平台硬约束（可见四条件、`supportedOS`、Z 序、命中测试、两条 DPI 口径）、
+- ⚠ **本页只给定位**；平台硬约束（可见四条件、`supportedOS`、Z 序、命中测试、两条 DPI 口径）、
   验收方法论与已退役的避让方案，**全部见 [15-任务栏内嵌与自绘](15-任务栏内嵌与自绘)**。
 - 消费方是 [16-物理设备身份](16-物理设备身份) 提供的 `PhysicalDevice` 聚合。
 
-### taskbar_tooltip.rs（1579 行）— 任务栏 hover 提示窗 ⭐
+### taskbar_tooltip.rs（1579 行）— 任务栏 hover 提示窗 ✓
 
 - 每设备独立 hover 提示的**自绘分层窗**（不走 Windows 原生 tooltip）。
-- ⚠️ 提示窗的**矩形来源必须与 widget 绘制同源**（`item_rect_on_screen` 走同一份
+- ⚠ 提示窗的**矩形来源必须与 widget 绘制同源**（`item_rect_on_screen` 走同一份
   `LAST_ITEM_RECTS`）；另算一份就是第二个布局来源，**分叉后不报错、只是挂错设备**。
 - 平台约束与验收口径同 [15 章](15-任务栏内嵌与自绘)。
 
-### taskbar_music.rs（1187 行）— 音乐控制组件的数据层 ⭐
+### taskbar_music.rs（1187 行）— 音乐控制组件的数据层 ✓
 
 - SMTC（`GlobalSystemMediaTransportControlsSessionManager`）封装：**单后台线程 +
   MTA**，所有 `TryXxxAsync` 全部 `join()`；回调只单向投递、**绝不反等 UI**。
-- ⛔ 循环退出条件**只能**是「通道断开」，否则实测约 90 秒后订阅被 drop、快照被
+- ✗ 循环退出条件**只能**是「通道断开」，否则实测约 90 秒后订阅被 drop、快照被
   清空 ⇒ 面板按回落链退成设备组，而**日志里看不出任何异常**。
 - 快照 `MusicSnapshot`：会话列表 / 当前下标 / 封面缓存键 / 记住的会话 id /
   **会话音量与 pid**（由 ≤1.5s 轮询按 AUMID↔exe 匹配带回）。
-- ⭐⭐ **SMTC 只给 AUMID、不给 PID**：音量与「点封面激活窗口」都靠
+- ✓ **SMTC 只给 AUMID、不给 PID**：音量与「点封面激活窗口」都靠
   [`audio.rs`](#) 的匹配口径架桥（`find_media_sessions`）。
 - 平台约束、封面与三键的布局口径、`windows` crate 0.62 的 SMTC 坑 ⇒
-  **见 [15 章 §8.6](15-任务栏内嵌与自绘)**。
+  **见 [15 章 §10](15-任务栏内嵌与自绘)**。
 
 ### taskbar_layout.rs（633 行）— 任务栏占用区探针（「自动」位置）
 
 - 给 `taskbar_position = "auto"` 供数据：问 **UI Automation** 要交互元素的
   **包围盒**（开始 / 已固定应用 / 运行中任务按钮 / 托盘 / 时钟），再求一个放得下
-  窗口的真实空隙。⛔ 与已退役的「逐列扫像素找空白段」**不是同一件事**
-  ⇒ 判据、两个必踩的坑与真机验收全部见 [15 章 §8.6.11](15-任务栏内嵌与自绘)。
-- ⛔ **只在后台线程跑 + 结果缓存**：UIA 是跨进程调用，提供方卡死时不会自己返回
+  窗口的真实空隙。✗ 与已退役的「逐列扫像素找空白段」**不是同一件事**
+  ⇒ 判据、两个必踩的坑与真机验收全部见 [15 章 §10.13](15-任务栏内嵌与自绘)。
+- ✗ **只在后台线程跑 + 结果缓存**：UIA 是跨进程调用，提供方卡死时不会自己返回
   ⇒ 主线程只做一次纯内存读，读不到就退回整条任务栏（= 今天的行为）。
-- ⛔ **任何不确定都退回**：探针失败 / 超时 / 元素数为 0 / 枚举被截断（>512）
+- ✗ **任何不确定都退回**：探针失败 / 超时 / 元素数为 0 / 枚举被截断（>512）
   ⇒ `reliable = false`。依据：UIA 返回 0 个元素**不能**证明任务栏是空的。
-- ⛔ **两个必踩的坑**（本机实测：不处理就**永远不生效**）：① UIA 会连**容器**
+- ✗ **两个必踩的坑**（本机实测：不处理就**永远不生效**）：① UIA 会连**容器**
   一起返回（实测抓到 `789..2124`、`2085..2560`）⇒ 必须做「只留最内层」过滤；
   ② widget 自己是任务栏的**子窗口** ⇒ 必须按 pid 排除，否则窗口会躲自己。
 
 ### media_activate.rs（274 行）— 点封面激活对应应用
 
 - 把 SMTC 会话的 **AUMID** 翻译成「前台窗口」：**三段递进**（可见窗口 →
-  按 exe 拉起 → `shell:AppsFolder`），详见 [15 章 §8.6.10](15-任务栏内嵌与自绘)。
-- ⛔ 全程只做 Win32 快调用，**不做 COM 枚举、不持锁** —— 它跑在**窗口线程的点击
+  按 exe 拉起 → `shell:AppsFolder`），详见 [15 章 §10.12](15-任务栏内嵌与自绘)。
+- ✗ 全程只做 Win32 快调用，**不做 COM 枚举、不持锁** —— 它跑在**窗口线程的点击
   路径**上，一次音频会话枚举（实测百毫秒级）就会让 widget 卡顿 ⇒ pid 由音乐
   后台线程预先算好放进快照。
-- ⚠️ **已知缺口**：托盘气泡无法通用触发（`Shell_NotifyIconGetRect` 所需的 id 由
+- ⚠ **已知缺口**：托盘气泡无法通用触发（`Shell_NotifyIconGetRect` 所需的 id 由
   应用自己注册、第三方查不到）。
 
 ### toast.rs（122 行）— 系统通知
 
 Windows 通知气泡的轻量封装，供「位置不可用」类需要用户知晓的状态使用。
-⚠️ `app.listen` 回调线程纪律对它的调用方同样适用（见 AGENTS.md）。
+⚠ `app.listen` 回调线程纪律对它的调用方同样适用（见 AGENTS.md）。
 
 ## 设备域
 
@@ -169,8 +169,8 @@ Windows 通知气泡的轻量封装，供「位置不可用」类需要用户知
 - arm/open/稳定观察等待以 100ms 步进轮询辅助结果、间隙查打断：`Disconnect` 即时生效落 Idle 并拆连接；其余消息暂存 `pending_msgs` 由主循环按原序回灌（连接中换设备不丢请求），已打断时积压请求一并作废（用户最后动作优先）
 - 链路判活走 SetupDi 枚举 A2DP SNK 捕获端点接口类（{E6327CAD-DCEC-4949-AE8A-991E976A79D2}，仅回报激活中的端点，出处 AudioPlaybackConnector）；端点实例 id 含 `BTHENUM\DEV_<MAC>` 即 LinkReady。快照带 `device_mac`（12 位十六进制小写，两种 BTHENUM id 形态按序提取）供前端免缓存匹配
 - 支持性探测在 `init()` 主线程同步完成（`supported()` 判定方——控制器异步探测会让启动约 1s 内的连接请求误报「不支持」）；命令只投递 `A2DP_TX` 通道，同步零阻塞
-- **音量能力边界**（Xiaomi 17 真机实测 2026-11-13 + 四源核对）：**手机音量归手机所有，PC 既显示不到也反向控制不到**。依据：① `AudioPlaybackConnection` 官方 API 面无任何音量成员（仅 DeviceId/State/Open/Start/TryCreateFromId/StateChanged/Close）；② 微软官方答疑（Learn Answers 3870891）只讨论手机→电脑方向，开关在手机开发者选项「停用绝对音量」；③ 第三方自研栈 btframework 的同类产品只做本地音量、全文不提 AVRCP；④ AVRCP 规范的 TG→CT VolumeChanged 通知 spec 上存在但无实现走通。⚠️ 防再误判：把「AVRCP 标准行为」当默认实现——**协议规范存在 ≠ Windows 实现了它**，能力结论必须实测
-- **本机控制面 = 渲染侧转发会话**：Windows 收到手机音频后在默认渲染端点建转发会话（音量页应用音量卡片可见，显示名形如「麦克风（<蓝牙名> A2DP SNK）」），滑块控制**本机播出响度**——这就是产品上唯一有意义的音量旋钮。任务栏已接入同一份会话：钉住的手机条目音量与滚轮都调它（匹配判据唯一实现点 `device_identity::relay_session_matches`，两条取数路径同一守卫，失败降级不拖垮取数；判据全文见 15 §8.5.3d）。音量页「输入设备」列表枚举的是 `DEVICE_STATE_ACTIVE` 捕获端点，A2DP SNK 端点有流才激活、实测未出现在该列表（设备到达通知已装，刷新链路是否传导到输入列表待复测）
+- **音量能力边界**（Xiaomi 17 真机实测 2026-11-13 + 四源核对）：**手机音量归手机所有，PC 既显示不到也反向控制不到**。依据：① `AudioPlaybackConnection` 官方 API 面无任何音量成员（仅 DeviceId/State/Open/Start/TryCreateFromId/StateChanged/Close）；② 微软官方答疑（Learn Answers 3870891）只讨论手机→电脑方向，开关在手机开发者选项「停用绝对音量」；③ 第三方自研栈 btframework 的同类产品只做本地音量、全文不提 AVRCP；④ AVRCP 规范的 TG→CT VolumeChanged 通知 spec 上存在但无实现走通。⚠ 防再误判：把「AVRCP 标准行为」当默认实现——**协议规范存在 ≠ Windows 实现了它**，能力结论必须实测
+- **本机控制面 = 渲染侧转发会话**：Windows 收到手机音频后在默认渲染端点建转发会话（音量页应用音量卡片可见，显示名形如「麦克风（<蓝牙名> A2DP SNK）」），滑块控制**本机播出响度**——这就是产品上唯一有意义的音量旋钮。任务栏已接入同一份会话：钉住的手机条目音量与滚轮都调它（匹配判据唯一实现点 `device_identity::relay_session_matches`，两条取数路径同一守卫，失败降级不拖垮取数；判据全文见 15 §9.6）。音量页「输入设备」列表枚举的是 `DEVICE_STATE_ACTIVE` 捕获端点，A2DP SNK 端点有流才激活、实测未出现在该列表（设备到达通知已装，刷新链路是否传导到输入列表待复测）
 
 ### classify.rs（179 行）— 设备分类
 
@@ -184,23 +184,23 @@ Windows 通知气泡的轻量封装，供「位置不可用」类需要用户知
 ### device_data.rs（295 行）— 2.4G 识别注册表
 识别注册表 = **驱动编译期内置身份**（Σ `BatteryDriver.identities()`）⊕ **用户自定义文件**（`data/wireless_24g_devices_user.json`，同键最高优先、mtime 热重载）。内置 `wireless_24g_devices.json` 已废除——驱动是其所收录设备的身份数据权威源，结构性消灭「驱动有/注册表无」的死行。合并逻辑为纯函数（单测直接验证优先级）；对外查询 API（is_wireless_24g/get_device_name/get_device_type）签名不变。
 
-### device_identity.rs（2791 行）— 物理设备身份（ContainerId）⭐
+### device_identity.rs（2791 行）— 物理设备身份（ContainerId）✓
 
 - 引入 `DeviceKey`（`Container` / `Instance` / `Name` 三级降级链）+ `PhysicalDevice` 聚合，
   把音频端点、PnP 设备、蓝牙三条采集路径**收敛到同一个 `resolve()`**，按容器分组。
-- ⚠️ **本页只给定位**；平台实测（容器 GUID 版本位 = 派生方式、占位容器黑名单、
+- ⚠ **本页只给定位**；平台实测（容器 GUID 版本位 = 派生方式、占位容器黑名单、
   `BaseContainers` 反向索引、hidapi 路径映射、`CM_Get_Device_ID_ListW` 的三种静默失败）、
   身份键的三条铁律与「重命名 vs 身份键」，**全部见 [16-物理设备身份](16-物理设备身份)**。
 
 ### bt_ble.rs（285 行）— BLE GATT 电量读取引出
 
 从 `bluetooth.rs` 拆出的 BLE GATT Battery Service（0x180F/0x2A19）访问层。
-⚠️ 与 `BT_LOCK → BLE_CONN` 是**锁序白名单里仅有的 3 条嵌套边之一**（见 `state.rs` 模块文档）。
+⚠ 与 `BT_LOCK → BLE_CONN` 是**锁序白名单里仅有的 3 条嵌套边之一**（见 `state.rs` 模块文档）。
 
 ### xinput.rs（165 行）— XInput 手柄路径
 
 经典 `XInput*` 只按槽位（0..3）寻址，**不暴露设备路径或任何稳定身份** ⇒
-接两个同型号手柄时电量必然同值。⚠️ 这是 **API 能力边界，非漏传参数**——
+接两个同型号手柄时电量必然同值。⚠ 这是 **API 能力边界，非漏传参数**——
 遇到「同型号两台手柄电量相同」时先确认这一点，别去翻驱动参数。
 
 ### wireless_24g/（2774 行 / 15 文件，as-of `8a42d8d`；`ccdc445` 时为 3135 行）— 2.4G 接收器电量
@@ -275,7 +275,7 @@ Windows 通知气泡的轻量封装，供「位置不可用」类需要用户知
 
 ### config.rs（3027 行）— 配置单例
 
-- `Config` 结构 **48 字段**（`config.rs:189-353`；⚠️ 行号随重构漂移，**以符号名 `Config` 检索为准**），serde 序列化 TOML 存 `process::writable_root()` 下（MSIX 下安装目录只读，见 AGENTS.md 持久化路径纪律）
+- `Config` 结构 **48 字段**（`config.rs:189-353`；⚠ 行号随重构漂移，**以符号名 `Config` 检索为准**），serde 序列化 TOML 存 `process::writable_root()` 下（MSIX 下安装目录只读，见 AGENTS.md 持久化路径纪律）
 - `with_config / with_config_mut` 闭包式访问；`with_config_mut` 内含脏检查（序列化内容与上次比对，未变化跳过写盘）+ 原子写入（先写临时文件再 rename 替换）
 - `log_once` 防日志刷屏
 - `LogRetention` 枚举控制日志保留策略
