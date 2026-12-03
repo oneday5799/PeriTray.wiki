@@ -26,7 +26,7 @@
 
 - `install_panic_hook()`：panic 落盘 `[panic]` 日志 + MessageBox 再退出；payload 与 location 双提取
 - `wait_process_exit()`：OpenProcess + WaitForSingleObject 内核级等待，看门狗重启专用
-- `watchdog_self_restart()`（main.rs:326）：spawn 自身 `--autostart --watchdog-restart=<pid>` 后 exit(0)
+- `watchdog_self_restart()`（`main.rs::watchdog_self_restart`）：spawn 自身 `--autostart --watchdog-restart=<pid>` 后 exit(0)
 - setup 装配已拆为命名函数（纯搬移行为零变化）：`forward_second_instance`（单实例转发）/ `spawn_dev_open_settings`（调试自动开窗）/ `spawn_startup_update_check`（启动更新检测+Toast）/ `spawn_watchdog`（看门狗线程）/ `handle_window_event`（窗口事件）
 - 启动时序、命令注册表——详见 [02 §2](02-架构总览)
 - `#![warn(unused_imports, dead_code)]` 全局 lint，pre-commit 强制零警告
