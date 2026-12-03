@@ -280,6 +280,20 @@ Windows 通知气泡的轻量封装，供「位置不可用」类需要用户知
 - `log_once` 防日志刷屏
 - `LogRetention` 枚举控制日志保留策略
 
+### i18n.rs（290 行，as-of 主仓 `748f43d`）— 界面文案的唯一取值层
+
+`feat/i18n` 新增。`Locale` 枚举（`ZhCn` / `EnUs`）+ `include_str!` 编译期内嵌两份语言包 +
+`OnceLock` 缓存的解析表 + 当前语言的 `AtomicU8`。对外只六个入口：
+`current()` / `set()` / `t()` / `tf()` / `raw_pack()`（前端取包）/ `locale_codes()`
+（配置域 `VALID_LANGUAGES` 直接取它，保证「配置取值集 = 包集合」同源）。
+
+- ✓ 读语言不加锁：读点在托盘重建、任务栏绘制线程、通知线程三处（架构纪律 1/2）
+- ✓ 回落链唯一实现点是 `lookup_in`：当前语言包 → `en-US` → 键名本身（漏翻必须显眼）
+- ⚠ `system_default()` 必须缓存：`normalize_config` 在 CONFIG 锁内被调用，未缓存即「持锁做 FFI」
+- ✗ 本模块只做「取文案」，不碰 UI 构造；`resolve_system` 的英文分支未实测
+
+机制、实测边界与已知缺口全部在 [17-多语言与本地化](17-多语言与本地化)，此处不重复判据。
+
 ### process.rs（1147 行）— 进程级基础工具集
 
 模块名沿用历史。内容：`append_log` 日志子系统（exe 同目录 `logs/` 子目录，按天轮转 `debug_{YYYYMMDD}.log`，once 模式写 `debug_once_{pid}.log`，GetLocalTime 本地时间戳）、`clean_old_logs` 按保留天数清理（跳过当前活动文件）、`to_wide` 宽字符转换、`load_library`/`get_proc_address`（kernel32 LoadLibraryA/GetProcAddress 封装，audio_policy/xinput 共用）、`shell_open` 及各类系统面板打开器（声音控制面板四页/设置页 ms-settings 跳转/sndvol）。约三分之二模块依赖它，新增跨模块基础工具优先落此处。
