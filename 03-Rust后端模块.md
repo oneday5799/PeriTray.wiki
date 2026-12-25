@@ -1,6 +1,11 @@
 # 03 · Rust 后端模块详解
 
-30 个模块按域分组。
+模块按域分组（✗ 本页不写模块总数：它随分支漂移，要数就现数 `main.rs` 的 `mod` 声明）；
+局域网控制另成一支模块树（`lan_control/` 10 文件，as-of 主仓 `a725944`），列在音频域之后。
+
+> ⚠ 局域网控制一节是**新批次口径**（行数与符号名 as-of 主仓 `a725944`），与下面两段旧批次的
+> 快照基线不同，勿混用。`commands.rs` 的条数与行数仍属旧批次：五枚 LAN 主机命令已加在该文件，
+> 清单见 [05 §1](05-命令与事件参考)。
 
 > ⚠ **本页有两批行数口径，勿混用**：
 > - 旧批次 as-of 主仓 `8a42d8d`（2026-09-20），下文 24 个模块的**行数与内联行号仍是该快照**。
@@ -266,6 +271,140 @@ Windows 通知气泡的轻量封装，供「位置不可用」类需要用户知
 - 自 audio.rs 拆分（71d5317）：CPolicyConfigClient 未公开扩展接口
 - 槽位偏移经 **PDB 符号推导 + 运行时布局双重验证**；PolicySpatialClient RAII 封装
 - 写入策略（8e3982e/4a2bc8b 迭代产物）：布局自检从硬闸门降级为日志；读回校验带 200ms 延迟重试；读取失败走降级写入路径（fmt=null 直写 + 尽力读回）；仅接口缺失才提示跳转系统设置
+
+## 局域网控制域
+
+`src-tauri/src/lan_control/`（10 文件 / 14250 行，as-of 主仓 `a725944`）——在同机内嵌一个
+axum HTTP + SSE 服务，把 popup 页的编译期内嵌副本投给**同子网**设备的浏览器，远端经白名单
+命令回写本机。整个域只有 `mod.rs` 对外接线（`install` / `request_shutdown`），其余九个文件
+互相引用不外泄。架构决策（为何 `include_str!`、为何 HTTP+SSE、为何正向清单）见
+[13 §27](13-架构决策与纪律)，命令与事件面见 [05 §5](05-命令与事件参考)。
+⚠ 本节行数只作规模提示，重测口径 = `wc -l src-tauri/src/lan_control/*.rs`。
+
+### mod.rs（109 行）— 装配与退出腿
+
+- `install(app)`：建事件总线槽 → 装本机监听 → 建 actor → 按持久化意图投递恢复，四步同批。
+  关闭态也照样建 actor 与槽位（恢复只有「投递一次 apply」这一条路，为「配置没开启」另起分支
+  会让此后在设置页里开不动服务）。✗ 不在这里同步绑端口或枚举网卡（`setup` 跑在主线程）。
+- `request_shutdown()`：两条退出腿（`main.rs` 的 `RunEvent::ExitRequested`、`process.rs`
+  哨兵窗口的 ENDSESSION 腿）里 `process::set_exiting()` 之后的唯一 LAN 动作，只投递不 await。
+  接线不是仪式：`set_exiting()` 后 tokio 运行时仍活着、actor 会在日志 flush 窗口内 poll 到，
+  而 `AppSink::commit_intent` 不受 `is_exiting` 拦 ⇒ 不接线那段窗口里远端写仍能改配置并排进
+  落盘队列，而 `flush_persist` 已跑过 = 「命令回 200 但改动永远不落盘」。
+- `SUPERVISOR: OnceLock<Arc<Supervisor>>`：哨兵窗口的 WNDPROC 只有 `hwnd`、摸不到 `AppHandle`
+  才留的模块内只读单例（仓内同族口径见 `a2dp_sink.rs` 的 `A2DP_HANDLE`）。
+
+### model.rs（638 行）— 契约层（纯数据 + 纯判定）
+
+- `LanControlOptions`（enabled / port / interface_id，`from_config` 是唯一构造点）、
+  `LanPhase`（stopped / starting / running / stopping / failed，界面据此切类名）、
+  `LanStatus`（desired + phase + generation + address + error + client_count）、
+  `LanInterface`、`LanError`（机器可读码 + 已本地化文本）、HTTP 三型（`BootstrapInfo` /
+  `CommandRequest` / `CommandResponse`）、`RemoteConfig` + `project_remote_config`、`Limits`。
+- 端口三常量 `DEFAULT_LAN_PORT` = 17890 / `MIN_LAN_PORT` = 1024 / `MAX_LAN_PORT` = 65535
+  定义在此（`config.rs` 的 serde 默认值与归一化都复用它们，单一来源）。
+- `ERROR_CODES` 与 `error_key` 是全模块**唯一**的错误码表：`error_key` 逐条写字面量键，
+  原因见 [17 §1.1](17-多语言与本地化)。✗ 原始系统错误不得上屏（会泄露路径）。
+
+### runtime.rs（2458 行）— 生命周期 actor
+
+- 唯一「起 TCP、结束服务、提交意图」的地方：`Supervisor` 是单条 actor 队列 + 单条 tokio 任务，
+  `apply` / `post_restore` / `post_shutdown` / `commit_intent` 都往同一队列投递，串行执行 ⇒
+  不存在「两次开线抢同一端口」。`AppSink` 区分 `Live`（真 `AppHandle`）与测试用的记录档。
+- **代际 `generation` 的语义**：只在**成功起线**时自增一次，自增点唯一
+  （`next_generation`，调用点在 `TcpListener::bind` 成功之后）。同一枚数同时喂给
+  `LanStatus.generation` 与新建的 `EventBus`（同源判据见 `AppState::bus`），于是页面与事件
+  永远处在同一代上，跨代残留（旧 SSE 队列、旧会话）按代次丢弃。
+  ✗ 失败支与关停支各自再加一代——那会造成「界面比事件多一代」，旧封套被当成新代的读出来。
+  ⚠ 换代即换 `AuthManager`：旧 Cookie 与旧 CSRF 在新代上不存在，不跨代复用会话。
+- `STATUS_EVENT` = `lan-control-status-changed`（本机设置页专属，见 [05 §5](05-命令与事件参考)）。
+- 周期复核：绑定网卡消失 / 意图与实况不符时按同一队列收敛，网络与磁盘动作全从这里出发。
+
+### network.rs（1425 行）— 网卡枚举与访问策略
+
+- `enumerate`（`GetAdaptersAddresses`）是**无超时**的阻塞 Win32 调用，只经 `spawn_blocking`
+  在子线程跑；✗ 不得在主线程与 `with_config*` 锁内调用。缓冲区块首按 `u64` 对齐，节点偏移由
+  系统写入 ⇒ 解析前逐节点校验对齐与长度。
+- `is_private_v4`（**只认 RFC 1918 三段**；169.254/16 APIPA、127/8、0/8、100.64/10 一律不算私网）、`peer_allowed`（同子网来源门）、`host_allowed`、
+  `origin_allowed`（Host 头只准本机地址形态）、`pick_default_interface`：五个入口都是
+  入参的纯函数，本模块不持任何锁。
+- 需要 `windows-sys` 的 IpHelper / Ndis / WinSock 三枚模块——`IP_ADAPTER_ADDRESSES_LH` 与
+  `SOCKET_ADDRESS` 分落前两者与 WinSock，`IF_OPER_STATUS` 只在 Ndis 导出，缺一枚直接编译失败。
+
+### server.rs（3029 行）— HTTP 层
+
+- `router()` 的形态：来源门（`gate` 中间件）→ 路径白名单 → 公共响应头（CSP / no-store）→
+  五个协议端点。常量 `BOOTSTRAP_PATH` / `SESSION_PATH` / `COMMAND_PATH` / `EVENTS_PATH` 都挂在
+  `/api/v1/` 下，页面侧只有 `/`、`/popup.html`、`/login.html`；其余路径一律 404（含
+  `/settings.html`——本机管理面不从网络可达）。
+- `csp_header` / `response_headers`：远端 CSP 的 `script-src` / `style-src` 只放 `'self'`
+  ⇒ 内嵌正文里 ✗ 不得出现内联 `style` 属性或内联事件属性（登录壳的注释就是这条的现场）。
+- `AppState` 由 `runtime` 在成功起线那一支构造，测试侧用 `tower::ServiceExt::oneshot` 打路由
+  ⇒ 本文件不起 TCP、不调 `network::enumerate`。
+
+### dispatch.rs（2960 行）— 远程命令白名单与执行器
+
+- `ALLOWED_COMMANDS: [&str; 38]` 是**定长数组**而非 `&[&str]`：定长让「清单条目数」在编译期
+  可见，接 `contains` / 迭代器时按 `&ALLOWED_COMMANDS[..]` 取切片视图。读/写两表
+  （`READ_COMMANDS` 15 / `WRITE_COMMANDS` 23）的并集恰为 38 条、无重复，由单测
+  `whitelist_equals_read_plus_write_lists` 钉住（往白名单挪进 `update_config` 即转红）。
+- `Direction` / `parse_command` / `is_mutation` / `Executor` / `execute`：参数校验、限额预检
+  （`hidden_capacity` / `override_capacity`）、执行期与本机命令共用同一批实现。
+  ✗ 本文件不落业务逻辑、不定义第二份错误码表（码表在 `model`，系统调用在 `commands`）。
+
+### auth.rs（1282 行）— 会话与秘密
+
+- `AuthManager` / `Session` / `AuthLimits` / `SESSION_COOKIE` / `CSRF_HEADER` /
+  `constant_time_eq`；`Clock` + `MonotonicClock` 让失败预算走单调时钟（墙钟改点不影响锁定）。
+- 三类秘密（访问码、会话 token、CSRF）**只许活在内存**：不落盘、不进任何级别的日志、
+  不进事件 payload、不进 `Debug`/`Display`——`AuthManager` 与 `Session` 因此刻意不 derive
+  `Debug`（derive 一旦存在，`{x:?}` 形态的调试输出就能把秘密顺手带进日志）。
+  依据：首版是 HTTP 明文 + 同子网可读包，秘密落盘等于多出一条与本服务生命周期无关的读取路径。
+
+### code_store.rs（313 行）— 访问码持久化
+
+- `data/lan_code.txt` 的读盘/写盘**唯一实现点**：`path()` 给真实路径，其余入口一律收
+  `&Path`（⇒ 单测能关进临时目录，✗ 生产函数不碰用户真实 `data/`）。提供 `Stored` /
+  `load_at` / `load_at_checked` / `save_at` / `is_valid_code`。
+- ✓ 「文件的形态 = 访问码的模式」是这里唯一的模式口径，只有两档：文件里有一枚合法码 =
+  需要访问码；其余一切（不存在 / 读不到 / 空 / 内容非法）= 不需要访问码。
+  ✗ 不得再引第二处**对外**状态位（`Config` 字段、`LanStatus` 字段、任何可读的内存标志）。
+  依据：`update_config` 每次保存都 `emit("config-changed", 整份 Config)`，口令进 `Config`
+  等于进事件载荷并随快照流到远端配置面，与「三类秘密不进载荷」直接冲突。
+- ✓ 档位的对外读数就是 `get_lan_control_access_code` 交出的那枚串（空串 = 不需要码）；
+  ⚠ `AuthManager` 的 `open` 是**执行态**，✗ 不得当设置页的档位读数——设置页永远读那枚串。
+- ✗ 码值不进任何级别日志、不进 `LanStatus` / 事件载荷 / `title` / `data-*`；日志只许记
+  「已记住 / 已改为不需要访问码 / 已重置 / 未能保存」这类动作，本文件一次都不写日志。
+- 合法域 6–16 位 `A-Za-z0-9_-`：与随机码同源（`auth.rs::ACCESS_CODE_BYTES` 12 字节经
+  `URL_SAFE_NO_PAD` 编码恰为 16 个该集合内的字符）。下界 6 的依据是组合数：64^6 ≈ 6.9×10^10，
+  按全局预算 `GLOBAL_ATTEMPTS = 30` / `WINDOW_MS = 60_000`（0.5 次/秒）算穷举下界 ≈ 4.4×10^3 年。
+- ✗ `Stored` 不 derive `Debug`（`Custom` 臂装的就是口令本体），断言一律走 `matches!` + `code()`，
+  ✗ 不得为省一句 `assert!` 把口令引进 panic 输出。
+- ⚠ 落盘本身是用户显式要求的例外，保护级别与 `config.toml` 同级（同目录、同权限）；
+  威胁模型是局域网远端，不是能读本机磁盘的本地攻击者。
+
+### events.rs（1567 行）— 本机事件 → 每会话有界队列
+
+- `FORWARDED_EVENTS` 是转发给远端的**全部**事件名（表外事件一律不出本机）；`switch-tab` 与
+  `shortcut-recorded` 都不转发——后者是因为快捷键录制器在远端页面**根本不构造**
+  （判据与残余见 [04 §9](04-前端架构)），主机键盘的属性对远端无意义。
+- `EventBus` / `Subscriber` / `SubscriberStream` / `EventBusSlot` / `install_listeners`：
+  入队只用 `try_send`（满即置 resync），✗ 不得改成 `send().await`——回调跑在 `emit` 的调用线程
+  上（多数是本机主线程），等通道等于让主线程等一个远端读者（AGENTS 纪律 5）。
+- `config-changed` 的远程分支走 `from_value::<RemoteConfig>` 反序列化，复用 `model` 的同一份
+  字段清单，✗ 消费点不写第二份。
+
+### assets.rs（469 行）— 编译期内嵌正文与路径表
+
+- `ASSETS`（路径 → MIME → 内容）+ `POPUP_PATH` / `LOGIN_PATH` + `render_popup_html()` +
+  `mime_of`。内容由 `include_str!` 从 `src-tauri/dist` 取磁盘副本。
+- ✗ 不得改成「按请求路径读磁盘」：MSIX 下安装目录只读，且 `frontendDist` 本身已编译期内嵌
+  ⇒ 运行期读盘在发布件里必然 404。
+- 白名单即「编译期内嵌的文件清单」：popup 或登录页新增依赖必须同批登记，漏登记在真机上表现为
+  该条引用 404、页面半瞎（`check.mjs` 只查磁盘与 HTML 引用一致，运行期那一档看不见）。
+  引用集 ↔ 登记集的双向对账由本文件末尾的用例兜（清单见 [04 §9](04-前端架构)）。
+- `render_popup_html()` 只做一次 `replacen("<body>", "<body data-runtime=\"lan\">", 1)`
+  ⇒ 磁盘上的 `popup.html` 永不含该属性，运行时标记只在服务出口注入。
 
 ## 支撑域
 
